@@ -15,6 +15,7 @@ export interface Video {
   order: number
   module_id: string | null
   progress: number
+  manual_completed?: boolean | null
   actual_seconds: number
   watched_ranges: WatchedRange[]
   notes: string
@@ -44,4 +45,4 @@ export interface Course {
 export interface ImportWarning { video_id: string | null; title: string; reason: string }
 export interface ImportResult { title: string; videos: Video[]; warnings: ImportWarning[]; source_urls: string[] }
 export interface User { id: string; name: string; email: string }
-export type Page = 'courses' | 'import' | 'editor' | 'settings'
+export type Page = 'courses' | 'import' | 'editor' | 'settings' | 'dashboard' | 'path' | 'sheet' | 'rewards'

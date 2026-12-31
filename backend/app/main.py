@@ -13,7 +13,7 @@ from pymongo import MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from .config import Settings, get_settings
-from .models import Course, CourseInput, ImportRequest, ImportResult, Login, QuizAttempt, Registration, UserPublic, WatchedRange, utcnow
+from .models import Course, CourseInput, ImportRequest, ImportResult, Login, QuizAttempt, Registration, StudySheetUpdate, UserPublic, WatchedRange, utcnow
 from .youtube import YouTubeService
 
 passwords = PasswordHash.recommended()
@@ -170,7 +170,7 @@ def create_app(settings: Settings | None = None, database=None) -> FastAPI:
         course = Course(**body.model_dump())
         course.revision = 1
         for video in course.videos:
-            video.progress = 0
+            video.progress = 100 if video.manual_completed is True else 0
             video.actual_seconds = 0
             video.watched_ranges = []
         database.courses.insert_one({**course.model_dump(), "owner_id": user["id"]})
@@ -192,12 +192,17 @@ def create_app(settings: Settings | None = None, database=None) -> FastAPI:
                 raise HTTPException(422, "The organizer can reorder, group, or remove existing lessons. Import new videos as a new course.")
             if "quiz_attempt" not in video.model_fields_set and old.get("quiz_attempt") is not None:
                 video.quiz_attempt = QuizAttempt.model_validate(old["quiz_attempt"])
-            # Organizer edits never overwrite tracked progress or notes.
+            # Preserve measured watch data and notes; manual completion only
+            # changes the completion percentage, never time actually watched.
             for field in ("progress", "actual_seconds", "watched_ranges", "notes", "challenges"):
                 value = old.get(field, getattr(video, field))
                 if field == "watched_ranges":
                     value = [WatchedRange.model_validate(interval) for interval in value]
                 setattr(video, field, value)
+            if video.manual_completed is None:
+                video.manual_completed = old.get("manual_completed")
+            if video.manual_completed is not None:
+                video.progress = 100 if video.manual_completed else 0
         updated = {**body.model_dump(), "updated_at": utcnow(), "revision": body.revision + 1}
         # An older frontend may omit this field. Explicit null clears the goal;
         # omission preserves the saved goal rather than silently deleting it.
@@ -206,6 +211,33 @@ def create_app(settings: Settings | None = None, database=None) -> FastAPI:
         result = database.courses.find_one_and_update(
             {"id": course_id, "owner_id": user["id"], "revision": body.revision},
             {"$set": updated}, return_document=ReturnDocument.AFTER,
+        )
+        if not result:
+            raise HTTPException(409, "This course changed in another tab. Reload it before saving to keep the latest work.")
+        return result
+
+    @app.put("/api/courses/{course_id}/study-sheet", response_model=Course)
+    def update_study_sheet(course_id: str, body: StudySheetUpdate, user=Depends(current_user), database=Depends(db)):
+        existing = database.courses.find_one({"id": course_id, "owner_id": user["id"]})
+        if not existing:
+            raise HTTPException(404, "Course not found.")
+        updates = {lesson.id: lesson for lesson in body.lessons}
+        if not updates.keys() <= {video["id"] for video in existing["videos"]}:
+            raise HTTPException(422, "Every study sheet lesson must belong to this course.")
+        videos = existing["videos"]
+        for video in videos:
+            lesson = updates.get(video["id"])
+            if lesson is None:
+                continue
+            video["notes"] = lesson.notes
+            video["challenges"] = lesson.challenges
+            if lesson.manual_completed is not None:
+                video["manual_completed"] = lesson.manual_completed
+                video["progress"] = 100 if lesson.manual_completed else 0
+        result = database.courses.find_one_and_update(
+            {"id": course_id, "owner_id": user["id"], "revision": body.revision},
+            {"$set": {"videos": videos, "updated_at": utcnow(), "revision": body.revision + 1}},
+            return_document=ReturnDocument.AFTER,
         )
         if not result:
             raise HTTPException(409, "This course changed in another tab. Reload it before saving to keep the latest work.")

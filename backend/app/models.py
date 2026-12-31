@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, EmailStr, Field, StrictInt, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, EmailStr, Field, StrictBool, StrictInt, StringConstraints, model_validator
 
 
 def new_id() -> str:
@@ -75,10 +75,11 @@ class Video(Model):
     order: int = Field(ge=0)
     module_id: Identifier | None = None
     progress: float = Field(default=0, ge=0, le=100)
+    manual_completed: StrictBool | None = None
     actual_seconds: float = Field(default=0, ge=0)
     watched_ranges: list[WatchedRange] = Field(default_factory=list, max_length=10000)
-    notes: str = Field(default="", max_length=20000)
-    challenges: str = Field(default="", max_length=10000)
+    notes: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=20000)
+    challenges: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=10000)
     quiz_attempt: QuizAttempt | None = None
 
     @model_validator(mode="after")
@@ -93,6 +94,26 @@ class Video(Model):
 class Module(Model):
     id: Identifier = Field(default_factory=new_id)
     title: str = Field(min_length=1, max_length=120)
+
+
+class StudySheetLesson(Model):
+    id: Identifier
+    notes: str = Field(max_length=20000)
+    challenges: str = Field(max_length=10000)
+    manual_completed: StrictBool | None = None
+
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+
+class StudySheetUpdate(Model):
+    revision: int = Field(ge=1)
+    lessons: list[StudySheetLesson] = Field(min_length=1, max_length=5000)
+
+    @model_validator(mode="after")
+    def unique_lessons(self):
+        if len({lesson.id for lesson in self.lessons}) != len(self.lessons):
+            raise ValueError("Each lesson may appear only once.")
+        return self
 
 
 class StudyGoal(Model):

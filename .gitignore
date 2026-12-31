@@ -6,14 +6,18 @@ dist/
 build/
 .next/
 .vite/
+.vite-temp/
+.cache/
+.npm/
 *.tsbuildinfo
 
 # =========================
 # Environment Variables
 # =========================
-# Ignore all environment files
+# Keep real environment files private, but version setup templates.
 .env
 .env.*
+!.env.example
 
 # =========================
 # Python / FastAPI
@@ -29,6 +33,9 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.hypothesis/
+.tox/
+.nox/
 
 # =========================
 # Local Tools and Runtime
@@ -41,8 +48,12 @@ __pycache__/
 # =========================
 test-results/
 playwright-report/
+blob-report/
+playwright/.cache/
 coverage/
 .coverage
+.coverage.*
+coverage.xml
 htmlcov/
 
 # =========================
@@ -57,18 +68,26 @@ logs/
 *.sqlite
 *.sqlite3
 *.db
+*.sqlite-*
+*.sqlite3-*
+*.db-*
 
 # =========================
 # IDE and Editor
 # =========================
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
 
 # =========================
 # Operating System
 # =========================
 .DS_Store
 Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
 
 # =========================
 # Secrets and Credentials

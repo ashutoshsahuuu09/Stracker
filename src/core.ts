@@ -26,5 +26,15 @@ export function normalizeCourse(course: Course): Course {
 }
 export function courseProgress(course: Course) {
   const total = course.videos.reduce((sum, video) => sum + video.duration_seconds, 0)
-  return total ? Math.round(course.videos.reduce((sum, video) => sum + video.duration_seconds * video.progress, 0) / total) : 0
+  if (!total) return 0
+  const progress = course.videos.reduce((sum, video) => sum + video.duration_seconds * video.progress, 0) / total
+  if (course.videos.every(video => video.progress === 100)) return 100
+  // Keep partially completed courses out of the Completed filter, even at 99.9%.
+  return progress > 0 ? Math.max(1, Math.min(99, Math.round(progress))) : 0
+}
+
+export function markLessonComplete(course: Course, videoId: string, completed: boolean): Course {
+  return { ...course, videos: course.videos.map(video => video.id === videoId
+    ? { ...video, manual_completed: completed, progress: completed ? 100 : 0 }
+    : video) }
 }

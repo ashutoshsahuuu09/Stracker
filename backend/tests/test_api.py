@@ -127,9 +127,100 @@ def test_module_references_and_read_only_progress(client):
     assert result.json()["videos"][0]["actual_seconds"] == 270
 
 
+def test_manual_completion_persists_without_fabricating_watch_time(client):
+    register(client)
+    payload = course_payload()
+    payload["videos"][0]["manual_completed"] = True
+    response = client.post("/api/courses", json=payload)
+    assert response.status_code == 201
+    course = response.json()
+    video = course["videos"][0]
+    assert video["progress"] == 100
+    assert video["actual_seconds"] == 0
+    assert video["watched_ranges"] == []
+    client.app.state.db.courses.update_one({"id": course["id"]}, {"$set": {
+        "videos.0.actual_seconds": 30, "videos.0.watched_ranges": [{"start": 0, "end": 30}], "videos.0.notes": "Keep my notes",
+    }})
+    # Older clients may omit the new field, so organizer saves preserve it.
+    del video["manual_completed"]
+    video["progress"] = 0
+    response = client.put(f"/api/courses/{course['id']}", json=course)
+    assert response.status_code == 200
+    course = response.json()
+    assert course["videos"][0]["progress"] == 100
+    assert course["videos"][0]["manual_completed"] is True
+    course["videos"][0]["manual_completed"] = False
+    response = client.put(f"/api/courses/{course['id']}", json=course)
+    assert response.status_code == 200
+    saved = client.get(f"/api/courses/{course['id']}").json()
+    assert saved["videos"][0]["progress"] == 0
+    assert saved["videos"][0]["manual_completed"] is False
+    assert saved["videos"][0]["actual_seconds"] == 30
+    assert saved["videos"][0]["watched_ranges"] == [{"start": 0, "end": 30}]
+    assert saved["videos"][0]["notes"] == "Keep my notes"
+    assert client.put(f"/api/courses/{course['id']}", json=course).status_code == 409
+
+
+@pytest.mark.parametrize("value", ["yes", 1, "false"])
+def test_manual_completion_requires_a_boolean(client, value):
+    register(client)
+    payload = course_payload()
+    payload["videos"][0]["manual_completed"] = value
+    assert client.post("/api/courses", json=payload).status_code == 422
+
+
 def test_untrusted_origins_are_rejected(client):
     response = client.post("/api/auth/login", headers={"Origin": "https://unrelated.example"}, json={"email": "a@example.com", "password": "anything"})
     assert response.status_code == 403
+
+
+def test_study_sheet_saves_notes_and_completion_preserving_other_lesson_data(client):
+    register(client)
+    course = client.post("/api/courses", json=course_payload()).json()
+    client.app.state.db.courses.update_one({"id": course["id"]}, {"$set": {
+        "videos.0.actual_seconds": 30, "videos.0.watched_ranges": [{"start": 0, "end": 30}],
+        "videos.0.quiz_attempt": {"quiz_id": "topic-v1-git", "answers": [0, 2, 1, 0, 2, 1], "submitted": True},
+    }})
+    body = {"revision": course["revision"], "lessons": [{"id": "lesson-1", "notes": "  indented code\nnext line  ", "challenges": "Practice again", "manual_completed": True}]}
+    response = client.put(f"/api/courses/{course['id']}/study-sheet", json=body)
+    assert response.status_code == 200
+    saved = response.json()
+    assert saved["revision"] == course["revision"] + 1
+    assert saved["videos"][0]["notes"] == body["lessons"][0]["notes"]
+    assert saved["videos"][0]["challenges"] == "Practice again"
+    assert saved["videos"][0]["progress"] == 100
+    assert saved["videos"][0]["actual_seconds"] == 30
+    assert saved["videos"][0]["watched_ranges"] == [{"start": 0, "end": 30}]
+    assert saved["videos"][0]["quiz_attempt"]["submitted"] is True
+    assert saved["videos"][1]["notes"] == ""
+    assert client.get(f"/api/courses/{course['id']}").json()["videos"][0]["notes"] == body["lessons"][0]["notes"]
+    assert client.put(f"/api/courses/{course['id']}/study-sheet", json=body).status_code == 409
+    body["revision"] = saved["revision"]
+    body["lessons"][0]["notes"] = ""
+    body["lessons"][0]["manual_completed"] = False
+    response = client.put(f"/api/courses/{course['id']}/study-sheet", json=body)
+    assert response.status_code == 200
+    assert response.json()["videos"][0]["progress"] == 0
+    assert response.json()["videos"][0]["notes"] == ""
+
+
+def test_study_sheet_checks_ownership_ids_duplicates_and_limits(client):
+    register(client)
+    course = client.post("/api/courses", json=course_payload()).json()
+    url = f"/api/courses/{course['id']}/study-sheet"
+    body = {"revision": course["revision"], "lessons": [{"id": "not-in-course", "notes": "Note", "challenges": ""}]}
+    assert client.put(url, json=body).status_code == 422
+    body["lessons"][0]["id"] = "lesson-1"
+    body["lessons"].append(body["lessons"][0].copy())
+    assert client.put(url, json=body).status_code == 422
+    body["lessons"].pop()
+    body["lessons"][0]["notes"] = "x" * 20001
+    assert client.put(url, json=body).status_code == 422
+    body["lessons"][0]["notes"] = "A note"
+    client.post("/api/auth/logout")
+    assert client.put(url, json=body).status_code == 401
+    register(client, "different@example.com")
+    assert client.put(url, json=body).status_code == 404
 
 
 def test_live_import_requires_server_key(client):

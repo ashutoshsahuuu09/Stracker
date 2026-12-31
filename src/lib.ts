@@ -1,4 +1,4 @@
-export { duration, timestamp, moveVideo, normalizeCourse, courseProgress } from './core'
+export { duration, timestamp, moveVideo, normalizeCourse, courseProgress, markLessonComplete } from './core'
 const base = import.meta.env.VITE_API_BASE_URL || ''
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(`${base}/api${path}`, {

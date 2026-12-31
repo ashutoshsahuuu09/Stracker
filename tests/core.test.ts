@@ -1,9 +1,78 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { moveVideo, normalizeCourse, courseProgress, timestamp, duration } from '../src/core.ts'
+import { moveVideo, normalizeCourse, courseProgress, timestamp, duration, markLessonComplete } from '../src/core.ts'
 import { demoCourses } from '../src/demo.ts'
 import { emptyGoalDraft, estimateGoal, goalFromDraft, goalToDraft } from '../src/schedule.ts'
 import { answersForQuiz, quizComplete, quizForTitle, quizScore, topics } from '../src/quiz.ts'
+import { completionCertificate, csvCell, lessonQuizResult, nextLesson, rewardBadges, studySheetCsv, workspaceStats } from '../src/workspace.ts'
+
+test('dashboard and rewards reflect saved progress without accumulating toggle points', () => {
+  let course = demoCourses()[0]
+  assert.equal(workspaceStats([]).points, 0)
+  assert.equal(workspaceStats([]).progress, 0)
+  assert.equal(nextLesson([]), null)
+  assert.equal(workspaceStats([course]).points, 0)
+  course = markLessonComplete(course, course.videos[0].id, true)
+  assert.equal(workspaceStats([course]).points, 10)
+  assert.equal(workspaceStats([course]).completed, 1)
+  assert.equal(rewardBadges([course]).find(badge => badge.id === 'first')!.earned, true)
+  assert.equal(nextLesson([course])!.video.id, course.videos[1].id)
+  course = markLessonComplete(course, course.videos[0].id, false)
+  assert.equal(workspaceStats([course]).points, 0)
+  assert.equal(rewardBadges([course]).find(badge => badge.id === 'first')!.earned, false)
+  for (const video of course.videos) course = markLessonComplete(course, video.id, true)
+  assert.equal(workspaceStats([course]).points, 160)
+  assert.equal(workspaceStats([course]).remainingSeconds, 0)
+  assert.equal(workspaceStats([course]).finishedCourses, 1)
+  assert.equal(nextLesson([course]), null)
+  assert.equal(rewardBadges([course]).find(badge => badge.id === 'course')!.earned, true)
+})
+
+test('quiz rewards require a current, submitted, complete, perfect choice quiz', () => {
+  const course = demoCourses()[0]
+  const video = course.videos[0]
+  const quiz = quizForTitle(video.title)
+  video.quiz_attempt = { quiz_id: quiz.id, submitted: false, answers: quiz.questions.map(question => question.correct!) }
+  assert.equal(lessonQuizResult(video), null)
+  video.quiz_attempt.submitted = true
+  assert.deepEqual(lessonQuizResult(video), { score: 6, total: 6 })
+  assert.equal(workspaceStats([course]).points, 5)
+  video.quiz_attempt.answers[0] = 1
+  assert.equal(workspaceStats([course]).points, 0)
+  video.quiz_attempt.quiz_id = 'old-quiz'
+  assert.equal(lessonQuizResult(video), null)
+  video.title = 'Watercolours'
+  video.quiz_attempt = { quiz_id: 'recall-v1', submitted: true, answers: Array(6).fill('Answer') }
+  assert.equal(lessonQuizResult(video), null)
+})
+
+test('study sheet CSV escapes multiline fields and neutralizes formula cells', () => {
+  const course = demoCourses()[0]
+  course.title = '=HYPERLINK("example")'
+  course.videos[0].notes = 'A "quote"\nA second line, with a comma'
+  course.videos[0].challenges = '  +1+2'
+  const csv = studySheetCsv(course, [course.videos[0]])
+  assert.ok(csv.startsWith('\uFEFF"Course"'))
+  assert.ok(csv.includes('"\'=HYPERLINK(""example"")"'))
+  assert.ok(csv.includes('"A ""quote""\nA second line, with a comma"'))
+  assert.ok(csv.includes('"\'  +1+2"'))
+  assert.ok(!csv.includes(course.videos[1].title))
+  assert.ok(!csv.includes('youtube.com'))
+  assert.equal(csvCell('@SUM(A1)'), '"\'@SUM(A1)"')
+})
+
+test('certificates require a completed course and escape user-controlled HTML', () => {
+  let course = demoCourses()[0]
+  assert.throws(() => completionCertificate(course, 'Learner'))
+  for (const video of course.videos) course = markLessonComplete(course, video.id, true)
+  course.title = '<script>alert(1)</script>'
+  const html = completionCertificate(course, '<img src=x>', new Date('2035-01-01T12:00:00Z'))
+  assert.ok(!html.includes('<script>'))
+  assert.ok(!html.includes('<img src=x>'))
+  assert.ok(html.includes('&lt;script&gt;'))
+  assert.ok(html.includes('self-reported'))
+  assert.ok(html.includes('sample course'))
+})
 
 test('every topic quiz has 5–8 distinct questions and valid answer keys', () => {
   for (const topic of topics) {
@@ -95,6 +164,43 @@ test('progress is weighted by duration and empty courses report zero', () => {
   assert.equal(courseProgress(course), 25)
   course.videos = []
   assert.equal(courseProgress(course), 0)
+})
+
+test('manual completion is reversible and preserves watch history, notes, and quizzes', () => {
+  const course = demoCourses()[0]
+  const video = course.videos[0]
+  video.actual_seconds = 30
+  video.watched_ranges = [{ start: 0, end: 30 }]
+  video.notes = 'Keep these notes'
+  video.quiz_attempt = { quiz_id: 'topic-v1-web', answers: [0, null, null, null, null, null], submitted: false }
+  const completed = markLessonComplete(course, video.id, true)
+  assert.equal(completed.videos[0].manual_completed, true)
+  assert.equal(completed.videos[0].progress, 100)
+  assert.equal(courseProgress(completed), 5)
+  assert.equal(video.progress, 0)
+  const reset = markLessonComplete(completed, video.id, false)
+  assert.equal(reset.videos[0].manual_completed, false)
+  assert.equal(courseProgress(reset), 0)
+  for (const state of [completed, reset]) {
+    assert.equal(state.videos[0].actual_seconds, 30)
+    assert.deepEqual(state.videos[0].watched_ranges, video.watched_ranges)
+    assert.equal(state.videos[0].notes, video.notes)
+    assert.deepEqual(state.videos[0].quiz_attempt, video.quiz_attempt)
+  }
+})
+
+test('rounded percentages never label a partially complete course as complete or not started', () => {
+  const course = demoCourses()[0]
+  course.videos = course.videos.slice(0, 2)
+  course.videos[0].duration_seconds = 999
+  course.videos[1].duration_seconds = 1
+  course.videos[0].progress = 100
+  assert.equal(courseProgress(course), 99)
+  course.videos[0].progress = 0
+  course.videos[1].progress = 100
+  assert.equal(courseProgress(course), 1)
+  course.videos[0].progress = 100
+  assert.equal(courseProgress(course), 100)
 })
 
 test('timestamps correctly display hour boundaries', () => {

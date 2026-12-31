@@ -4,13 +4,14 @@ A responsive learning workspace for turning YouTube playlists and individual vid
 
 ## Phase status
 
-**Phase 1 implemented: import and data models. Awaiting review before phase 2.**
+**Available: course import and organization, manual completion, topic quizzes, Dashboard, Learning path, Study sheet, and Rewards.**
 
 Available now:
 
 - Course library with search, sorting, grid/list views, and status filters.
 - Public/unlisted YouTube playlist or multiple-video imports, with metadata, durations, source order, pagination beyond 50 videos, and explicit skipped-video notices.
 - Course titles/descriptions, lesson reordering, removal with undo, editable modules, and module assignment.
+- Manual lesson completion checkboxes with crossed-out completed titles, a live duration-weighted course percentage, and completed-lesson counts. Use **Save course** to persist completion. Unchecking reverses completion without changing measured watch time, notes, or quiz answers. Course cards and status filters reflect saved progress.
 - Six-question practice below each video: title-matched topic quizzes with scores, explanations, and retries; unmatched topics use an explicitly ungraded written self-check. Questions are original topic practice, not transcript-derived. Answers and submitted results persist with **Save course** in both local and account workspaces.
 - Keyboard reordering (focus a lesson and press Alt + Up/Down), accessible form labels, focus-contained dialogs, loading skeletons, and unsaved-change protection.
 - Responsive light/dark interface and reduced-motion support.
@@ -18,18 +19,28 @@ Available now:
 - Optimistic revisions to reject stale saves; organizer changes preserve existing progress and notes.
 - Clearly labeled local demo with synthetic lesson metadata. It needs neither a backend nor a YouTube key. Demo data stays separate from real accounts.
 
-Future phases remain intentionally unavailable:
+Feature status:
 
 | Phase | Scope | State |
 | --- | --- | --- |
 | 1 | Import and data models | Implemented; frontend verified; backend runtime verification blocked locally |
-| 2 | Timeline planner, scheduling, rescheduling | Awaiting approval |
-| 3 | Manual/automatic watched-segment tracking, IFrame Player API | Planned |
-| 4 | React Flow learning path | Planned |
-| 5 | Editable study sheet, exports, dashboard | Planned |
-| 6 | Rewards, certificates, completion summary, animation polish | Planned |
+| 2 | Timeline planner, scheduling, rescheduling | Not implemented; completion goals and feasibility estimates are available |
+| 3 | Manual lesson completion; automatic watched-segment tracking, IFrame Player API | Manual checkboxes available; automatic tracking planned |
+| 4 | Ordered learning path with module labels and completion controls | Implemented using accessible native controls |
+| 5 | Editable study sheet, CSV export, dashboard | Implemented |
+| 6 | Points, milestone badges, personal completion certificates | Implemented from current saved progress |
 
-The sidebar labels future screens “Soon.” No fake progress, points, tracking, or certificates are awarded. Planner preferences, watched ranges, scheduled segments, and reward-state model contracts are defined as foundations; their behavior is not implemented yet. React Flow and spreadsheet dependencies will be added in their respective phases.
+All four workspace screens are enabled. Progress is self-reported through manual lesson completion. Automatic watch tracking and calendar scheduling remain unimplemented. No streaks or attendance claims are inferred from course edit dates.
+
+## Workspace screens
+
+- **Dashboard:** duration-weighted overall progress, completed lessons/courses, remaining video time, learning points, course progress, saved deadlines, and a shortcut to the next unfinished lesson.
+- **Learning path:** lessons stay in course order with module labels, completed/current states, video and quiz links, and completion checkboxes that save immediately. Use Organize lessons to change ordering or modules.
+- **Study sheet:** select a course, edit per-lesson notes and challenges, mark completion, search/filter rows, and export visible rows as CSV. Use Save study sheet to persist edits. Navigation prompts before discarding unsaved work. Exports include current unsaved edits; spreadsheet formula prefixes are escaped.
+- **Rewards:** 10 points per completed lesson, 5 per currently perfect submitted topic quiz, and 100 per completed course. Six milestone badges follow current saved progress. Resetting quizzes, undoing completion, or removing lessons recalculates points, preventing repeat-toggle point farming. Written self-checks do not earn quiz points.
+- **Certificates:** completed courses can download a printable HTML certificate. Open the file and use the browser print dialog to save as PDF. These are personal records of self-reported completion, not accredited qualifications. Sample-course certificates are labeled accordingly.
+
+Local workspaces persist in browser storage. Signed-in workspaces save to the account API. The study-sheet endpoint edits only notes, challenges, and optional manual completion, preserving video metadata, quiz attempts, and measured watch history. All updates use the course revision to reject stale account edits.
 
 ## Prerequisites
 
@@ -124,7 +135,7 @@ This opens the actual production React bundle in Chrome and supplies assets thro
 
 ### Verification on the implementation machine
 
-Frontend production build, **5 core tests**, and **7 Chrome browser tests** passed. Browser tests used the offline production-artifact fixtures described above. Screenshots are recorded as `.runtime/studytrack-desktop.png` and `.runtime/studytrack-mobile.png`; test results are in `test-results/` (all ignored by Git). The environment has Node 22.15 and MongoDB, but no working Python installation. Network policy blocks npm downloads and localhost connections. Existing local JavaScript dependencies were used to build and test; `package-lock.json` records their versions.
+Frontend production build and core checks pass. Browser checks cover the four workspace screens alongside the existing import/editor flows. Browser tests used the offline production-artifact fixtures described above. Screenshots are recorded as `.runtime/studytrack-desktop.png` and `.runtime/studytrack-mobile.png`; test results are in `test-results/` (all ignored by Git). The environment has Node 22.15 and MongoDB, but no working Python installation. Network policy blocks npm downloads and localhost connections. Existing local JavaScript dependencies were used to build and test; `package-lock.json` records their versions.
 
 **Backend tests and a live YouTube/MongoDB integration run remain unverified here.** Install Python, configure the server environment, and run the backend commands above before approving the live import foundation. A YouTube API key was not supplied or generated.
 
@@ -213,6 +224,9 @@ erDiagram
 ```text
 src/
   App.tsx        Application shell, course library, importer, editor, account UI
+  WorkspacePages.tsx  Dashboard, Learning path, Study sheet, Rewards
+  workspace.ts   Progress/reward derivation, CSV and certificate exports
+  workspace.css  Workspace layouts and responsive screen styles
   core.ts        Pure course ordering/progress/duration helpers
   lib.ts         Credentialed API client
   demo.ts        Synthetic demo fixtures and browser storage
@@ -242,5 +256,6 @@ Live API endpoints:
 | POST | `/api/imports/youtube` | Fetch an import preview |
 | GET / POST | `/api/courses` | List/create your courses |
 | GET / PUT | `/api/courses/{id}` | Read/update your course |
+| PUT | `/api/courses/{id}/study-sheet` | Save notes, challenges, and manual completion with ownership/revision checks |
 
 For deployment, serve the frontend and `/api` on the same HTTPS origin, set `COOKIE_SECURE=true`, use a private/authenticated MongoDB deployment, set explicit allowed origins, and store secrets in the hosting platform's secret manager. Configure proxy request-size limits and a provider-wide quota budget before exposing unrestricted public signup. There is no password-reset/email-verification flow in phase 1.
