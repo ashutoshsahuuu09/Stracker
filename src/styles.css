@@ -17,3 +17,5 @@
 :root[data-theme=dark] .hero-banner{border-color:var(--line)}
 @media(max-width:520px){.hero-illustration{width:88px;right:0}.hero-video{left:6px;top:55px;width:70px;height:91px;padding:6px}.video-play{height:43px}.hero-check{top:155px;right:3px}.orbit-one{width:140px;height:140px;left:-20%;top:21%}.orbit-two{width:178px;height:178px;left:-38%;top:12%}.star-two{left:15%;top:12px}.star-one{right:16%;bottom:0}}
 @media(max-width:360px){.hero-illustration{opacity:.35;right:-17px}.hero-copy h2{font-size:25px}.hero-copy h2>span{font-size:27px}}
+
+.lesson-video-link,.lesson-thumbnail{color:inherit;text-decoration:none}.lesson-video-link:hover{color:var(--green);text-decoration:underline;text-underline-offset:3px}.lesson-thumbnail[href]:hover{box-shadow:0 0 0 2px var(--green)}
