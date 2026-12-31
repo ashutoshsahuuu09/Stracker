@@ -129,6 +129,86 @@ Frontend production build, **5 core tests**, and **7 Chrome browser tests** pass
 
 ## Architecture and data
 
+### System Architecture
+
+```mermaid
+flowchart LR
+    Browser["Browser (React + Vite + TypeScript)"]
+    Demo["Local Demo Storage (No Backend Required)"]
+    Proxy["Vite /api Proxy (Dev)"]
+    API["FastAPI Backend (backend/app/main.py)"]
+    YT["YouTube Data API v3"]
+    DB[("MongoDB")]
+
+    Browser -->|"Demo mode"| Demo
+    Browser -->|"Credentialed requests (HttpOnly JWT)"| Proxy
+    Proxy --> API
+    API -->|"playlistItems.list & videos.list"| YT
+    API -->|"users, courses, sessions, rate_limits"| DB
+```
+
+### YouTube Import Flow
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant UI as React App
+    participant API as FastAPI (/api/imports/youtube)
+    participant YT as YouTube Data API v3
+
+    User->>UI: Paste playlist or up to 200 video URLs
+    UI->>API: POST /api/imports/youtube
+    API->>API: Parse URLs & check rate limits
+    alt Playlist URL (list=)
+        loop Paginate with nextPageToken
+            API->>YT: playlistItems.list (max 50/page)
+            YT-->>API: Video IDs in playlist order
+        end
+    end
+    loop Batch 50 video IDs
+        API->>YT: videos.list (contentDetails, snippet, status)
+        YT-->>API: Metadata & durations
+    end
+    API->>API: Filter unavailable/live/unembeddable & preserve order
+    API-->>UI: Import preview + skipped-video notices
+```
+
+### Data Model
+
+```mermaid
+erDiagram
+    USERS ||--o{ SESSIONS : "has"
+    USERS ||--o{ COURSES : "owns"
+    COURSES ||--|{ MODULES : "embeds"
+    COURSES ||--|{ LESSONS : "embeds"
+
+    USERS {
+        string id PK
+        string email UK
+        string password_hash
+    }
+    SESSIONS {
+        string id PK
+        string user_id FK
+        datetime expires_at
+    }
+    COURSES {
+        string id PK
+        string owner_id FK
+        int revision
+        datetime updated_at
+    }
+    MODULES {
+        string id
+        string title
+    }
+    LESSONS {
+        string id
+        string video_id
+        int order
+    }
+```
+
 ```text
 src/
   App.tsx        Application shell, course library, importer, editor, account UI
