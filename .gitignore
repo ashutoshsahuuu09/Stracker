@@ -11,9 +11,12 @@ build/
 # =========================
 # Environment Variables
 # =========================
+# Ignore all environment files
 .env
 .env.*
-.env.example
+
+# Allow example files without real credentials
+!.env.example
 
 # =========================
 # Python / FastAPI
