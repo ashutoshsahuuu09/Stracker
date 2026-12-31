@@ -15,12 +15,6 @@ build/
 .env
 .env.*
 
-# Allow example files without real credentials
-!.env.example
-# Ignore all environment files
-.env
-.env.*
-
 # =========================
 # Python / FastAPI
 # =========================
