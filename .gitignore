@@ -1,16 +1,79 @@
+# =========================
+# Frontend - Node.js / React
+# =========================
 node_modules/
 dist/
+build/
+.next/
+.vite/
+*.tsbuildinfo
+
+# =========================
+# Environment Variables
+# =========================
 .env
-backend/.env
+.env.*
+!.env.example
+
+# =========================
+# Python / FastAPI
+# =========================
 .venv/
+venv/
+env/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# =========================
+# Local Tools and Runtime
+# =========================
 .tools/
 .runtime/
-__pycache__/
-.pytest_cache/
-*.pyc
-*.tsbuildinfo
+
+# =========================
+# Testing
+# =========================
 test-results/
 playwright-report/
-.backend/.env.example
-.backend/.env
+coverage/
+.coverage
+htmlcov/
 
+# =========================
+# Logs
+# =========================
+*.log
+logs/
+
+# =========================
+# Local Databases
+# =========================
+*.sqlite
+*.sqlite3
+*.db
+
+# =========================
+# IDE and Editor
+# =========================
+.vscode/
+.idea/
+
+# =========================
+# Operating System
+# =========================
+.DS_Store
+Thumbs.db
+
+# =========================
+# Secrets and Credentials
+# =========================
+*.pem
+*.key
+credentials.json
+secrets.json
