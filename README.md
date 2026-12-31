@@ -1,0 +1,165 @@
+# StudyTrack
+
+A responsive learning workspace for turning YouTube playlists and individual videos into organized courses. React + Vite + TypeScript, Tailwind CSS, Framer Motion, FastAPI, MongoDB, and JWT sessions.
+
+## Phase status
+
+**Phase 1 implemented: import and data models. Awaiting review before phase 2.**
+
+Available now:
+
+- Course library with search, sorting, grid/list views, and status filters.
+- Public/unlisted YouTube playlist or multiple-video imports, with metadata, durations, source order, pagination beyond 50 videos, and explicit skipped-video notices.
+- Course titles/descriptions, lesson reordering, removal with undo, editable modules, and module assignment.
+- Keyboard reordering (focus a lesson and press Alt + Up/Down), accessible form labels, focus-contained dialogs, loading skeletons, and unsaved-change protection.
+- Responsive light/dark interface and reduced-motion support.
+- Account registration/login using Argon2 password hashes and JWTs in HttpOnly cookies; revocable sessions; per-account MongoDB course storage; origin checks; import/auth throttling.
+- Optimistic revisions to reject stale saves; organizer changes preserve existing progress and notes.
+- Clearly labeled local demo with synthetic lesson metadata. It needs neither a backend nor a YouTube key. Demo data stays separate from real accounts.
+
+Future phases remain intentionally unavailable:
+
+| Phase | Scope | State |
+| --- | --- | --- |
+| 1 | Import and data models | Implemented; frontend verified; backend runtime verification blocked locally |
+| 2 | Timeline planner, scheduling, rescheduling | Awaiting approval |
+| 3 | Manual/automatic watched-segment tracking, IFrame Player API | Planned |
+| 4 | React Flow learning path | Planned |
+| 5 | Editable study sheet, exports, dashboard | Planned |
+| 6 | Rewards, certificates, completion summary, animation polish | Planned |
+
+The sidebar labels future screens “Soon.” No fake progress, points, tracking, or certificates are awarded. Planner preferences, watched ranges, scheduled segments, and reward-state model contracts are defined as foundations; their behavior is not implemented yet. React Flow and spreadsheet dependencies will be added in their respective phases.
+
+## Prerequisites
+
+- Node.js 22.15+ (Node 22.18+ recommended for native TypeScript test support), npm.
+- Python 3.11+ for the API and backend tests.
+- MongoDB 7+ running locally or a MongoDB Atlas connection string.
+- Google Chrome for the configured Playwright browser checks, or install it using `npx playwright install chrome`.
+- A Google Cloud project with **YouTube Data API v3** enabled for live imports.
+
+## Run the frontend
+
+From the project root:
+
+```powershell
+npm.cmd install
+Copy-Item .env.example .env
+npm.cmd run dev
+```
+
+Open **http://127.0.0.1:5173**. On macOS/Linux, use `npm` instead of `npm.cmd` and `cp` instead of `Copy-Item`. The UI can be reviewed in demo mode without the API. Select **Import a course → Take a sample course for a spin** to exercise the complete organizer flow.
+
+Vite proxies `/api` to `http://127.0.0.1:8000`. Keep `VITE_API_BASE_URL` empty for local development. Do not use `localhost` on one side and `127.0.0.1` on the other when configuring a direct API connection; cookies are host-specific.
+
+## Run the backend
+
+From the project root on Windows:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements-dev.txt
+Copy-Item backend/.env.example backend/.env
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Set `JWT_SECRET` in `backend/.env` to the generated value. Set `YOUTUBE_API_KEY` there, and configure `MONGODB_URI` and `MONGODB_DATABASE` if necessary. The server deliberately rejects the example JWT secret. Start MongoDB before the API.
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.asgi:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+```
+
+On macOS/Linux:
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r backend/requirements-dev.txt
+cp backend/.env.example backend/.env
+# Edit backend/.env as described above.
+.venv/bin/python -m uvicorn app.asgi:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+```
+
+Health: http://127.0.0.1:8000/api/health. API documentation: http://127.0.0.1:8000/docs.
+
+Then sign up in the frontend, import links, organize the lessons, and save. Reload to confirm persistence. Creating an account does not upload your demo data.
+
+## YouTube behavior
+
+- Accepts `youtube.com/watch`, `/playlist`, `/shorts`, `/embed`, `/live`, and `youtu.be` URLs.
+- A single URL containing `list=` imports the playlist. To import individual watch links copied from a playlist, remove their `list=` parameters.
+- Accepts one playlist OR up to 200 video links per import. Links may be separated by newlines, spaces, or commas.
+- Follows `nextPageToken` and fetches video details in batches of 50. Keeps the original playlist order even when YouTube returns metadata in a different order. Repeated playlist entries remain separate lessons; duplicate individually pasted links are skipped with a notice.
+- Skips unavailable/private/deleted videos, embedding-disabled videos, live/upcoming streams, and videos without a usable duration. Every skip is reported.
+- By default, playlists over 2,000 entries are explicitly rejected rather than silently truncated. Configure `MAX_IMPORT_VIDEOS` (up to 5,000) as needed. Long imports are processed synchronously on a worker thread; a background-job queue can be introduced if large imports need durable retries.
+- YouTube can omit inaccessible items entirely. Notices can only identify items exposed in the playlist response; region/age restrictions may still prevent playback later.
+- The browser never receives the Data API key. Requests go only to fixed Google API endpoints. No audio/video downloads are performed.
+- Restrict your server key to the YouTube Data API and, in a hosted environment, the backend's outbound IP addresses. Do not configure a browser-referrer key for server requests.
+
+Reference: [playlistItems.list pagination](https://developers.google.com/youtube/data/docs/playlistItems/list), [video metadata](https://developers.google.com/youtube/data/docs/videos/list).
+
+## Tests
+
+```powershell
+npm.cmd test
+npm.cmd run build
+npm.cmd run test:e2e
+.\.venv\Scripts\python.exe -m pytest -c backend/pytest.ini backend/tests
+```
+
+- Core tests cover reorder boundaries, identity/progress preservation, order normalization, duration formatting, and duration-weighted progress.
+- Browser checks cover sample import, module assignment, reorder/remove/undo, persistence, filters/search, keyboard use, unsaved drafts, mobile overflow/navigation, theme persistence, login errors, and a mocked authenticated import/save flow.
+- Backend tests use mocked YouTube HTTP responses and an isolated `mongomock` database. They cover pagination over 50 videos, batch limits, order preservation, unavailable videos, malformed links, duplicates, quotas, missing API configuration, authentication, session revocation, ownership, revisions, module references, and progress preservation. They do not contact YouTube or your real database.
+
+For environments that block even localhost connections, run browser checks against the built artifact with local request fixtures:
+
+```powershell
+npm.cmd run build
+$env:E2E_OFFLINE = '1'
+npm.cmd run test:e2e
+Remove-Item Env:E2E_OFFLINE
+```
+
+This opens the actual production React bundle in Chrome and supplies assets through Playwright. It tests browser behavior, not live network integration. The normal browser suite also mocks API requests to remain deterministic.
+
+### Verification on the implementation machine
+
+Frontend production build, **5 core tests**, and **7 Chrome browser tests** passed. Browser tests used the offline production-artifact fixtures described above. Screenshots are recorded as `.runtime/studytrack-desktop.png` and `.runtime/studytrack-mobile.png`; test results are in `test-results/` (all ignored by Git). The environment has Node 22.15 and MongoDB, but no working Python installation. Network policy blocks npm downloads and localhost connections. Existing local JavaScript dependencies were used to build and test; `package-lock.json` records their versions.
+
+**Backend tests and a live YouTube/MongoDB integration run remain unverified here.** Install Python, configure the server environment, and run the backend commands above before approving the live import foundation. A YouTube API key was not supplied or generated.
+
+## Architecture and data
+
+```text
+src/
+  App.tsx        Application shell, course library, importer, editor, account UI
+  core.ts        Pure course ordering/progress/duration helpers
+  lib.ts         Credentialed API client
+  demo.ts        Synthetic demo fixtures and browser storage
+  types.ts       Frontend model contracts
+  styles.css     Tailwind entry point, responsive styles, themes, motion rules
+backend/app/
+  asgi.py        Configured ASGI entry point
+  main.py        Routes, auth/session handling, MongoDB persistence
+  config.py      Server-only environment configuration
+  models.py      Validated import/course models and future-phase contracts
+  youtube.py     URL parsing, pagination, metadata joining, import notices
+backend/tests/   API and importer tests
+tests/           Core and Playwright browser tests
+```
+
+MongoDB collections: `users` (unique normalized email and ID), `courses` (unique ID, owner and update-time index), `sessions` (expiring/revocable JWT session IDs), and `rate_limits` (TTL buckets). Course documents embed ordered lessons/modules. Separate stable lesson IDs allow repeated YouTube videos and keep notes/progress attached during reordering. The `revision` field guards concurrent edits.
+
+Live API endpoints:
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | Database health and configuration state |
+| POST | `/api/auth/register` | Create an account and session |
+| POST | `/api/auth/login` | Start an HttpOnly JWT session |
+| GET | `/api/auth/me` | Current account |
+| POST | `/api/auth/logout` | Revoke and clear the current session |
+| POST | `/api/imports/youtube` | Fetch an import preview |
+| GET / POST | `/api/courses` | List/create your courses |
+| GET / PUT | `/api/courses/{id}` | Read/update your course |
+
+For deployment, serve the frontend and `/api` on the same HTTPS origin, set `COOKIE_SECURE=true`, use a private/authenticated MongoDB deployment, set explicit allowed origins, and store secrets in the hosting platform's secret manager. Configure proxy request-size limits and a provider-wide quota budget before exposing unrestricted public signup. There is no password-reset/email-verification flow in phase 1.

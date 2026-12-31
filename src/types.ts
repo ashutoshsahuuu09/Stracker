@@ -1,0 +1,41 @@
+export type CompletionMode = 'manual' | 'automatic'
+export interface WatchedRange { start: number; end: number }
+export interface Video {
+  id: string
+  youtube_id: string
+  title: string
+  thumbnail: string
+  channel: string
+  duration_seconds: number
+  order: number
+  module_id: string | null
+  progress: number
+  actual_seconds: number
+  watched_ranges: WatchedRange[]
+  notes: string
+  challenges: string
+}
+export interface Module { id: string; title: string }
+export interface StudyGoal {
+  target_at: string
+  daily_minutes: number
+  time_zone: string
+}
+export interface Course {
+  id: string
+  title: string
+  description: string
+  videos: Video[]
+  modules: Module[]
+  source_urls: string[]
+  created_at: string
+  updated_at: string
+  revision: number
+  palette: 'mint' | 'lavender' | 'peach'
+  is_demo: boolean
+  study_goal?: StudyGoal | null
+}
+export interface ImportWarning { video_id: string | null; title: string; reason: string }
+export interface ImportResult { title: string; videos: Video[]; warnings: ImportWarning[]; source_urls: string[] }
+export interface User { id: string; name: string; email: string }
+export type Page = 'courses' | 'import' | 'editor' | 'settings'

@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+backend/.env
+.venv/
+.tools/
+.runtime/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.tsbuildinfo
+test-results/
+playwright-report/
+.backend/.env.example
+.backend/.env
+
