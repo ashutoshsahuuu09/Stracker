@@ -13,7 +13,7 @@ from pymongo import MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from .config import Settings, get_settings
-from .models import Course, CourseInput, ImportRequest, ImportResult, Login, Registration, UserPublic, WatchedRange, utcnow
+from .models import Course, CourseInput, ImportRequest, ImportResult, Login, QuizAttempt, Registration, UserPublic, WatchedRange, utcnow
 from .youtube import YouTubeService
 
 passwords = PasswordHash.recommended()
@@ -190,6 +190,8 @@ def create_app(settings: Settings | None = None, database=None) -> FastAPI:
             old = previous.get(video.id)
             if not old or old["youtube_id"] != video.youtube_id or old["duration_seconds"] != video.duration_seconds:
                 raise HTTPException(422, "The organizer can reorder, group, or remove existing lessons. Import new videos as a new course.")
+            if "quiz_attempt" not in video.model_fields_set and old.get("quiz_attempt") is not None:
+                video.quiz_attempt = QuizAttempt.model_validate(old["quiz_attempt"])
             # Organizer edits never overwrite tracked progress or notes.
             for field in ("progress", "actual_seconds", "watched_ranges", "notes", "challenges"):
                 value = old.get(field, getattr(video, field))

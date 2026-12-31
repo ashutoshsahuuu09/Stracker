@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, EmailStr, Field, StrictInt, model_validator
 
 
 def new_id() -> str:
@@ -53,6 +53,18 @@ class WatchedRange(Model):
         return self
 
 
+class QuizAttempt(Model):
+    quiz_id: str = Field(min_length=1, max_length=80)
+    answers: list[Annotated[StrictInt, Field(ge=0, le=7)] | Annotated[str, Field(max_length=2000)] | None] = Field(min_length=5, max_length=8)
+    submitted: bool = False
+
+    @model_validator(mode="after")
+    def completed_answers(self):
+        if self.submitted and any(answer is None or isinstance(answer, str) and not answer.strip() for answer in self.answers):
+            raise ValueError("Answer every quiz question before submitting.")
+        return self
+
+
 class Video(Model):
     id: Identifier = Field(default_factory=new_id)
     youtube_id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
@@ -67,6 +79,7 @@ class Video(Model):
     watched_ranges: list[WatchedRange] = Field(default_factory=list, max_length=10000)
     notes: str = Field(default="", max_length=20000)
     challenges: str = Field(default="", max_length=10000)
+    quiz_attempt: QuizAttempt | None = None
 
     @model_validator(mode="after")
     def validate_ranges(self):

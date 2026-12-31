@@ -56,6 +56,62 @@ test('filters and search show honest empty states', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Python for curious minds' })).toBeVisible()
 })
 
+test('lesson quizzes grade, save with their video after reordering, and allow retry', async ({ page }) => {
+  await page.getByRole('heading', { name: 'The modern web developer' }).click()
+  await expect(page.locator('.lesson-quiz')).toHaveCount(6)
+  const lesson = page.locator('.lesson-item').filter({ has: page.getByRole('heading', { name: 'Welcome to the web', exact: true }) })
+  await lesson.locator('summary').click()
+  await expect(lesson.locator('fieldset')).toHaveCount(6)
+  await expect(lesson.getByRole('button', { name: 'Check answers' })).toBeDisabled()
+  const choices = [
+    'Only storing database backups',
+    'Responds to requests for resources or services',
+    'HTML for structure, CSS for styling, JavaScript for behavior',
+    'A resource location',
+    'So users can operate it without a mouse',
+    'Adapting layouts to available screen space',
+  ]
+  for (const choice of choices) await lesson.getByRole('radio', { name: choice, exact: true }).check()
+  await lesson.getByRole('button', { name: 'Check answers' }).click()
+  await expect(lesson.getByRole('status')).toContainText('5 / 6 correct')
+  await expect(lesson.locator('.quiz-explanation')).toHaveCount(6)
+  await expect(lesson.getByRole('radio').first()).toBeDisabled()
+  await page.getByRole('button', { name: 'Move Welcome to the web down', exact: true }).click()
+  await expect(page.locator('.lesson-item').nth(1)).toContainText('5/6')
+  await page.getByRole('button', { name: 'Save course', exact: true }).first().click()
+  await page.reload()
+  await page.getByRole('heading', { name: 'The modern web developer' }).click()
+  await expect(page.locator('.lesson-item').nth(1)).toContainText('5/6')
+  await lesson.locator('summary').click()
+  await expect(lesson.getByRole('status')).toContainText('5 / 6 correct')
+  await lesson.getByRole('button', { name: 'Try again' }).click()
+  await expect(lesson.locator('input:checked')).toHaveCount(0)
+  await expect(lesson.getByRole('button', { name: 'Check answers' })).toBeDisabled()
+  await expect(lesson.getByRole('radio').first()).toBeFocused()
+})
+
+test('unmatched topics offer a persistent written self-check on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('heading', { name: 'UI design, from the ground up' }).click()
+  const lesson = page.locator('.lesson-item').first()
+  await lesson.locator('summary').click()
+  await expect(lesson).toContainText('not automatically graded')
+  await expect(lesson.locator('textarea')).toHaveCount(6)
+  await expect(lesson.getByRole('button', { name: 'Review my answers' })).toBeDisabled()
+  for (let i = 0; i < 6; i++) await lesson.locator('textarea').nth(i).fill(`My explanation for question ${i + 1}`)
+  await lesson.getByRole('button', { name: 'Review my answers' }).click()
+  await expect(lesson.getByRole('status')).toContainText('Ready for self-review')
+  await expect(lesson.locator('.quiz-explanation')).toHaveCount(6)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: '.runtime/studytrack-quiz-mobile.png', fullPage: true })
+  await page.getByRole('button', { name: 'Save course', exact: true }).first().click()
+  await page.reload()
+  await page.getByRole('heading', { name: 'UI design, from the ground up' }).click()
+  await expect(lesson.locator('summary')).toContainText('Reviewed')
+  await lesson.locator('summary').click()
+  await expect(lesson.locator('textarea').first()).toHaveValue('My explanation for question 1')
+})
+
 test('keyboard reordering, unsaved changes, and module removal preserve lessons', async ({ page }) => {
   await page.getByRole('heading', { name: 'The modern web developer' }).click()
   const first = page.locator('.lesson-row').first()
@@ -116,7 +172,7 @@ test('authenticated import reports skipped videos and saves the organized course
   await page.route('**/api/imports/youtube', route => route.fulfill({ json: {
     title: 'A live course fixture', source_urls: ['https://youtu.be/abcdefghijk'],
     warnings: [{ video_id: 'unavailable', title: 'Private lesson', reason: 'Private, deleted, or otherwise unavailable on YouTube.' }],
-    videos: [{ id: 'lesson-1', youtube_id: 'abcdefghijk', title: 'A first lesson', channel: 'Example teacher', thumbnail: '', duration_seconds: 600, order: 0, module_id: null, progress: 0, actual_seconds: 0, watched_ranges: [], notes: '', challenges: '' }],
+    videos: [{ id: 'lesson-1', youtube_id: 'abcdefghijk', title: 'Git basics', channel: 'Example teacher', thumbnail: '', duration_seconds: 600, order: 0, module_id: null, progress: 0, actual_seconds: 0, watched_ranges: [], notes: '', challenges: '' }],
   } }))
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.getByLabel('Email address').fill(account.email)
@@ -130,9 +186,12 @@ test('authenticated import reports skipped videos and saves the organized course
   await page.getByLabel('Study hours per day', { exact: true }).fill('1.5')
   await page.getByRole('button', { name: 'Import videos', exact: true }).click()
   await expect(page.getByText('Private lesson', { exact: true })).toBeVisible()
+  await page.locator('.lesson-quiz summary').click()
+  await page.getByRole('radio', { name: 'A snapshot of staged changes', exact: true }).check()
   await page.getByRole('button', { name: 'Save course', exact: true }).first().click()
   await expect(page.getByRole('heading', { name: 'A live course fixture', exact: true })).toBeVisible()
   expect(saved).toMatchObject({ title: 'A live course fixture', is_demo: false, study_goal: { target_at: '2035-01-02T13:00:00.000Z', daily_minutes: 90 } })
+  expect(saved).toMatchObject({ videos: [{ quiz_attempt: { quiz_id: 'topic-v1-git', answers: [0, null, null, null, null, null], submitted: false } }] })
 })
 
 test('manual completion goal survives import, save, reload, and later editing', async ({ page }) => {

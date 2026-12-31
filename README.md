@@ -11,6 +11,7 @@ Available now:
 - Course library with search, sorting, grid/list views, and status filters.
 - Public/unlisted YouTube playlist or multiple-video imports, with metadata, durations, source order, pagination beyond 50 videos, and explicit skipped-video notices.
 - Course titles/descriptions, lesson reordering, removal with undo, editable modules, and module assignment.
+- Six-question practice below each video: title-matched topic quizzes with scores, explanations, and retries; unmatched topics use an explicitly ungraded written self-check. Questions are original topic practice, not transcript-derived. Answers and submitted results persist with **Save course** in both local and account workspaces.
 - Keyboard reordering (focus a lesson and press Alt + Up/Down), accessible form labels, focus-contained dialogs, loading skeletons, and unsaved-change protection.
 - Responsive light/dark interface and reduced-motion support.
 - Account registration/login using Argon2 password hashes and JWTs in HttpOnly cookies; revocable sessions; per-account MongoDB course storage; origin checks; import/auth throttling.

@@ -3,6 +3,59 @@ import assert from 'node:assert/strict'
 import { moveVideo, normalizeCourse, courseProgress, timestamp, duration } from '../src/core.ts'
 import { demoCourses } from '../src/demo.ts'
 import { emptyGoalDraft, estimateGoal, goalFromDraft, goalToDraft } from '../src/schedule.ts'
+import { answersForQuiz, quizComplete, quizForTitle, quizScore, topics } from '../src/quiz.ts'
+
+test('every topic quiz has 5–8 distinct questions and valid answer keys', () => {
+  for (const topic of topics) {
+    assert.ok(topic.entries.length >= 5 && topic.entries.length <= 8, topic.id)
+    assert.equal(new Set(topic.entries.map(entry => entry[0])).size, topic.entries.length)
+    for (const [, answer, wrong1, wrong2, explanation] of topic.entries) {
+      assert.equal(new Set([answer, wrong1, wrong2]).size, 3)
+      assert.ok(explanation.length > 0)
+    }
+  }
+})
+
+test('specific programming topics take precedence over broad language matches', () => {
+  assert.equal(quizForTitle('Java Binary Search in Arrays').id, 'topic-v1-binary-search')
+  assert.equal(quizForTitle('Recursion in Java').id, 'topic-v1-recursion')
+  assert.equal(quizForTitle('Complete Git and GitHub Tutorial').id, 'topic-v1-git')
+  assert.equal(quizForTitle('CSS fundamentals & layouts').id, 'topic-v1-css')
+  assert.equal(quizForTitle('Working with components').kind, 'recall')
+  assert.equal(quizForTitle('Grid puzzles').kind, 'recall')
+  assert.equal(quizForTitle('Introduction to Programming - Types of Languages, Memory Management').id, 'topic-v1-programming')
+})
+
+test('choice quizzes require complete valid answers and score from their answer keys', () => {
+  const quiz = quizForTitle('Complete Git and GitHub Tutorial')
+  const answers = quiz.questions.map(question => question.correct!)
+  assert.equal(quizComplete(quiz, answers), true)
+  assert.equal(quizScore(quiz, answers), 6)
+  answers[0] = (answers[0] + 1) % 3
+  assert.equal(quizScore(quiz, answers), 5)
+  assert.equal(quizComplete(quiz, answers.slice(1)), false)
+  assert.equal(quizComplete(quiz, [null, ...answers.slice(1)]), false)
+  assert.equal(quizComplete(quiz, [99, ...answers.slice(1)]), false)
+  assert.equal(quizComplete(quiz, ['0', ...answers.slice(1)]), false)
+})
+
+test('unknown topics use six written questions without an invented score', () => {
+  const quiz = quizForTitle('Watercolour landscapes')
+  assert.equal(quiz.kind, 'recall')
+  assert.equal(quiz.questions.length, 6)
+  assert.equal(quizComplete(quiz, Array(6).fill('My answer')), true)
+  assert.equal(quizComplete(quiz, Array(6).fill('   ')), false)
+  assert.equal(quizScore(quiz, Array(6).fill('My answer')), null)
+})
+
+test('saved attempts reject stale question sets and malformed answer values', () => {
+  const quiz = quizForTitle('Git')
+  const blank = Array(6).fill(null)
+  assert.deepEqual(answersForQuiz(quiz), blank)
+  assert.deepEqual(answersForQuiz(quiz, { quiz_id: 'old-version', submitted: true, answers: Array(6).fill(0) }), blank)
+  assert.deepEqual(answersForQuiz(quiz, { quiz_id: quiz.id, submitted: true, answers: [0] }), blank)
+  assert.deepEqual(answersForQuiz(quiz, { quiz_id: quiz.id, submitted: true, answers: [0, -1, 9, 'text', 1.5, 2] }), [0, null, null, null, null, 2])
+})
 
 test('reordering preserves each lesson’s identity, progress, and module', () => {
   const course = demoCourses()[0]

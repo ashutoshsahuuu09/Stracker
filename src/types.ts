@@ -1,5 +1,10 @@
 export type CompletionMode = 'manual' | 'automatic'
 export interface WatchedRange { start: number; end: number }
+export interface QuizAttempt {
+  quiz_id: string
+  answers: (number | string | null)[]
+  submitted: boolean
+}
 export interface Video {
   id: string
   youtube_id: string
@@ -14,6 +19,7 @@ export interface Video {
   watched_ranges: WatchedRange[]
   notes: string
   challenges: string
+  quiz_attempt?: QuizAttempt | null
 }
 export interface Module { id: string; title: string }
 export interface StudyGoal {

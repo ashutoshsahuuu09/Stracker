@@ -31,6 +31,42 @@ def course_payload():
     ], "modules": [{"id": "module-1", "title": "Foundations"}]}
 
 
+def test_quiz_answers_round_trip_and_legacy_edits(client):
+    register(client)
+    payload = course_payload()
+    attempt = {"quiz_id": "topic-v1-git", "answers": [0, 2, 1, 0, 2, 1], "submitted": True}
+    payload["videos"][0]["quiz_attempt"] = attempt
+    created = client.post("/api/courses", json=payload)
+    assert created.status_code == 201
+    course = created.json()
+    assert course["videos"][0]["quiz_attempt"] == attempt
+    course["videos"].reverse()
+    saved = client.put(f"/api/courses/{course['id']}", json=course)
+    assert saved.status_code == 200
+    course = saved.json()
+    assert course["videos"][1]["quiz_attempt"] == attempt
+    del course["videos"][1]["quiz_attempt"]
+    saved = client.put(f"/api/courses/{course['id']}", json=course)
+    assert saved.status_code == 200
+    assert saved.json()["videos"][1]["quiz_attempt"] == attempt
+    course = saved.json()
+    course["videos"][1]["quiz_attempt"] = {"quiz_id": "recall-v1", "answers": ["My explanation"] * 6, "submitted": True}
+    saved = client.put(f"/api/courses/{course['id']}", json=course)
+    assert saved.status_code == 200
+    assert client.get(f"/api/courses/{course['id']}").json()["videos"][1]["quiz_attempt"]["answers"] == ["My explanation"] * 6
+    course = saved.json()
+    course["videos"][1]["quiz_attempt"] = None
+    assert client.put(f"/api/courses/{course['id']}", json=course).json()["videos"][1]["quiz_attempt"] is None
+
+
+@pytest.mark.parametrize("answers,submitted", [([0] * 4, False), ([0] * 9, False), ([9] * 6, False), ([None] * 6, True), ([" "] * 6, True), (["x" * 2001] * 6, False)])
+def test_invalid_quiz_answers_are_rejected(client, answers, submitted):
+    register(client)
+    payload = course_payload()
+    payload["videos"][0]["quiz_attempt"] = {"quiz_id": "topic-v1-git", "answers": answers, "submitted": submitted}
+    assert client.post("/api/courses", json=payload).status_code == 422
+
+
 def test_auth_cookie_and_logout_revocation(client):
     assert client.get("/api/courses").status_code == 401
     response = register(client)
