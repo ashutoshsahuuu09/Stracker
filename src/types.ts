@@ -12,6 +12,7 @@ export interface Video {
   thumbnail: string
   channel: string
   duration_seconds: number
+  segment?: { source_lesson_id: string; start_seconds: number; end_seconds: number; source_duration_seconds: number } | null
   order: number
   module_id: string | null
   progress: number

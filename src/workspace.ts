@@ -1,5 +1,6 @@
 import type { Course, Video } from './types.ts'
 import { courseProgress } from './core.ts'
+import { videoUrl } from './segments.ts'
 import { answersForQuiz, quizComplete, quizForTitle, quizScore } from './quiz.ts'
 
 export function lessonQuizResult(video: Video): { score: number; total: number } | null {
@@ -36,16 +37,22 @@ export function nextLesson(courses: Course[]): { course: Course; video: Video } 
   return null
 }
 
-export function rewardBadges(courses: Course[]) {
+export function rewardBadges(courses: Course[], scope: 'workspace' | 'course' = 'workspace') {
   const stats = workspaceStats(courses)
-  return [
+  const badges = scope === 'course' ? [
+    { id: 'first', title: 'First step', description: 'Complete your first lesson in this course.', current: stats.completed, target: 1 },
+    { id: 'half', title: 'Building momentum', description: 'Complete half the lessons in this course.', current: stats.completed, target: Math.max(1, Math.ceil(stats.lessons / 2)) },
+    { id: 'quiz', title: 'Knowledge check', description: 'Get every answer right in a topic quiz.', current: stats.perfectQuizzes, target: 1 },
+    { id: 'course', title: 'Chapter complete', description: 'Finish every lesson in this course.', current: stats.finishedCourses, target: 1 },
+  ] : [
     { id: 'first', title: 'First step', description: 'Complete your first lesson.', current: stats.completed, target: 1 },
     { id: 'ten', title: 'Building momentum', description: 'Complete 10 lessons.', current: stats.completed, target: 10 },
     { id: 'fifty', title: 'Dedicated learner', description: 'Complete 50 lessons.', current: stats.completed, target: 50 },
     { id: 'quiz', title: 'Knowledge check', description: 'Get every answer right in a topic quiz.', current: stats.perfectQuizzes, target: 1 },
     { id: 'course', title: 'Chapter complete', description: 'Finish every lesson in one course.', current: stats.finishedCourses, target: 1 },
     { id: 'three', title: 'Always curious', description: 'Finish three courses.', current: stats.finishedCourses, target: 3 },
-  ].map(badge => ({ ...badge, earned: badge.current >= badge.target }))
+  ]
+  return badges.map(badge => ({ ...badge, earned: badge.current >= badge.target }))
 }
 
 // Quote every cell and neutralize spreadsheet formulas in user-entered text.
@@ -56,12 +63,12 @@ export function csvCell(value: string | number): string {
 }
 
 export function studySheetCsv(course: Course, videos = course.videos): string {
-  const rows: (string | number)[][] = [['Course', 'Lesson', 'Module', 'Duration (seconds)', 'Progress (%)', 'Quiz score', 'Notes', 'Challenges', 'Video URL']]
+  const rows: (string | number)[][] = [['Course', 'Lesson', 'Module', 'Duration (seconds)', 'Progress (%)', 'Quiz score', 'Notes', 'Challenges', 'Video URL', 'Start (seconds)', 'End (seconds)']]
   for (const video of videos) {
     const result = lessonQuizResult(video)
     rows.push([course.title, video.title, course.modules.find(module => module.id === video.module_id)?.title || 'Ungrouped',
       video.duration_seconds, video.progress, result ? `${result.score}/${result.total}` : '', video.notes, video.challenges,
-      course.is_demo ? '' : `https://www.youtube.com/watch?v=${encodeURIComponent(video.youtube_id)}`])
+      course.is_demo ? '' : videoUrl(video), video.segment?.start_seconds ?? 0, video.segment?.end_seconds ?? video.duration_seconds])
   }
   return '\uFEFF' + rows.map(row => row.map(csvCell).join(',')).join('\r\n')
 }

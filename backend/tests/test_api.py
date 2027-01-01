@@ -31,6 +31,115 @@ def course_payload():
     ], "modules": [{"id": "module-1", "title": "Foundations"}]}
 
 
+def split_payload(course):
+    from copy import deepcopy
+    body = deepcopy(course)
+    original = body["videos"][0]
+    body["videos"] = [
+        {**original, "id": original["id"] if index == 0 else f"part-{index}", "title": f"Part {index + 1}",
+         "duration_seconds": end - start, "quiz_attempt": original.get("quiz_attempt") if index == 0 else None,
+         "watched_ranges": [], "segment": {"source_lesson_id": original["id"], "start_seconds": start,
+          "end_seconds": end, "source_duration_seconds": original["duration_seconds"]}}
+        for index, (start, end) in enumerate([(0, 3600), (3600, 18000), (18000, 21601)])
+    ] + body["videos"][1:]
+    return body
+
+
+def test_split_long_video_round_trips_and_preserves_saved_work(client):
+    register(client)
+    payload = course_payload()
+    payload["videos"][0]["duration_seconds"] = 21601
+    payload["videos"][0]["manual_completed"] = True
+    course = client.post("/api/courses", json=payload).json()
+    client.app.state.db.courses.update_one({"id": course["id"]}, {"$set": {
+        "videos.0.notes": "Keep notes", "videos.0.challenges": "Keep questions",
+        "videos.0.actual_seconds": 500, "videos.0.watched_ranges": [{"start": 3500, "end": 3700}],
+    }})
+    response = client.put(f"/api/courses/{course['id']}", json=split_payload(course))
+    assert response.status_code == 200, response.text
+    saved = response.json()
+    parts = saved["videos"][:3]
+    assert sum(part["duration_seconds"] for part in parts) == 21601
+    assert sum(part["actual_seconds"] for part in parts) == pytest.approx(500)
+    assert all(part["progress"] == 100 for part in parts)
+    assert [part["notes"] for part in parts] == ["Keep notes", "", ""]
+    assert parts[0]["challenges"] == "Keep questions"
+    assert parts[0]["watched_ranges"] == [{"start": 3500.0, "end": 3600.0}]
+    assert parts[1]["watched_ranges"] == [{"start": 0.0, "end": 100.0}]
+    assert client.get(f"/api/courses/{course['id']}").json()["videos"] == saved["videos"]
+    # Completion and study sheet updates operate on individual parts.
+    parts[1]["manual_completed"] = False
+    response = client.put(f"/api/courses/{course['id']}", json=saved)
+    assert response.status_code == 200
+    saved = response.json()
+    assert saved["videos"][0]["progress"] == 100
+    assert saved["videos"][1]["progress"] == 0
+    response = client.put(f"/api/courses/{course['id']}/study-sheet", json={"revision": saved["revision"], "lessons": [
+        {"id": "part-1", "notes": "Second part notes", "challenges": "", "manual_completed": False},
+    ]})
+    assert response.status_code == 200
+    assert response.json()["videos"][1]["segment"]["start_seconds"] == 3600
+    assert response.json()["videos"][1]["notes"] == "Second part notes"
+    assert client.put(f"/api/courses/{course['id']}", json=split_payload(course)).status_code == 409
+
+
+def test_saved_parts_can_be_split_again_and_legacy_edits_keep_timestamps(client):
+    from copy import deepcopy
+    register(client)
+    payload = course_payload()
+    payload["videos"][0]["duration_seconds"] = 21601
+    # Splitting an imported course before its first save is supported too.
+    course = client.post("/api/courses", json=split_payload(payload)).json()
+    parent = course["videos"][1]
+    children = []
+    for index, (start, end) in enumerate([(3600, 9000), (9000, 18000)]):
+        children.append({**deepcopy(parent), "id": parent["id"] if index == 0 else "nested-part",
+                         "duration_seconds": end - start,
+                         "segment": {"source_lesson_id": parent["id"], "start_seconds": start,
+                                     "end_seconds": end, "source_duration_seconds": 21601}})
+    course["videos"][1:2] = children
+    result = client.put(f"/api/courses/{course['id']}", json=course)
+    assert result.status_code == 200, result.text
+    saved = result.json()
+    assert sum(video["duration_seconds"] for video in saved["videos"]) == 21901
+    assert saved["videos"][2]["segment"]["start_seconds"] == 9000
+    del saved["videos"][2]["segment"]
+    result = client.put(f"/api/courses/{course['id']}", json=saved)
+    assert result.status_code == 200, result.text
+    assert result.json()["videos"][2]["segment"]["start_seconds"] == 9000
+
+
+@pytest.mark.parametrize("fault", ["gap", "overlap", "missing_end", "different_video", "duration", "source", "keep_original", "outside"])
+def test_invalid_video_splits_are_rejected(client, fault):
+    register(client)
+    payload = course_payload()
+    payload["videos"][0]["duration_seconds"] = 21601
+    course = client.post("/api/courses", json=payload).json()
+    body = split_payload(course)
+    part = body["videos"][1]
+    if fault in ("gap", "overlap"):
+        delta = 1 if fault == "gap" else -1
+        part["segment"]["start_seconds"] += delta
+        part["duration_seconds"] -= delta
+    elif fault == "missing_end":
+        body["videos"].pop(2)
+    elif fault == "different_video":
+        part["youtube_id"] = "lmnopqrstuv"
+    elif fault == "duration":
+        part["duration_seconds"] += 1
+    elif fault == "source":
+        part["segment"]["source_lesson_id"] = "missing"
+    elif fault == "keep_original":
+        body["videos"][0]["id"] = "new-first"
+        body["videos"].append(course["videos"][0])
+    elif fault == "outside":
+        body["videos"][2]["segment"]["end_seconds"] += 1
+        body["videos"][2]["duration_seconds"] += 1
+    response = client.put(f"/api/courses/{course['id']}", json=body)
+    assert response.status_code == 422, response.text
+    assert client.get(f"/api/courses/{course['id']}").json()["revision"] == 1
+
+
 def test_quiz_answers_round_trip_and_legacy_edits(client):
     register(client)
     payload = course_payload()

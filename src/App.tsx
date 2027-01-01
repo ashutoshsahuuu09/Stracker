@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, Clock3, Code2, ExternalLink, FolderOpen, GraduationCap, Grid2X2, Layers3, LayoutDashboard, Leaf, List, LoaderCircle, LogOut, Menu, Moon, Network, Plus, Search, Settings2, ShieldCheck, Sparkles, Sun, Table2, Trash2, Trophy, Undo2, X, Youtube } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Check, ChevronDown, ChevronRight, Clock3, Code2, ExternalLink, FolderOpen, GraduationCap, Grid2X2, Layers3, LayoutDashboard, Leaf, List, LoaderCircle, LogOut, Menu, Moon, Network, Plus, Search, Scissors, Settings2, ShieldCheck, Sparkles, Sun, Table2, Trash2, Trophy, Undo2, X, Youtube } from 'lucide-react'
 import { api, courseProgress, duration, markLessonComplete, moveVideo, normalizeCourse, timestamp } from './lib'
 import { demoCourses, loadDemo, saveDemo } from './demo'
 import { StudyGoalFields } from './StudyGoalFields'
 import { LessonQuiz } from './LessonQuiz'
+import { SplitLesson } from './SplitLesson'
+import { segmentLabel, splitLesson, videoUrl } from './segments'
 import { CourseProgressSummary, LessonCompletion } from './LessonCompletion'
 import { Dashboard, LearningPath, Rewards, StudySheet } from './WorkspacePages'
 import { emptyGoalDraft, goalFromDraft, goalToDraft } from './schedule'
@@ -36,11 +38,16 @@ export default function App() {
   const [warnings, setWarnings] = useState<ImportWarning[]>([])
   const [dark, setDark] = useState(() => localStorage.getItem('studytrack.theme') === 'dark')
   const [dirty, setDirty] = useState(false)
-  const [pendingPage, setPendingPage] = useState<Page | null>(null)
+  const [discardVersion, setDiscardVersion] = useState(0)
+  const [selectedCourseId, setSelectedCourseId] = useState('')
+  const [pendingNavigation, setPendingNavigation] = useState<{ page: Page; courseId: string } | null>(null)
   const [isNew, setIsNew] = useState(false)
   const [focusedVideoId, setFocusedVideoId] = useState<string | undefined>()
   const workspaceSaveLock = useRef(false)
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const selectedCourse = courses.find(course => course.id === selectedCourseId) || courses[0]
+  const courseScope = selectedCourse ? [selectedCourse] : []
+  const isWorkspacePage = workspacePages.some(item => item.id === page)
   const notify = (message: string) => { setToast(message); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 5500) }
 
   useEffect(() => {
@@ -63,15 +70,24 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', prevent)
   }, [dirty])
 
-  function navigate(next: Page) {
+  function navigate(next: Page, courseId = selectedCourse?.id || '') {
     setMobileMenu(false)
     if (workspaceSaveLock.current) { notify('Please wait for your changes to finish saving.'); return }
-    if (dirty && next !== page) { setPendingPage(next); return }
-    setPage(next); window.scrollTo({ top: 0, behavior: 'instant' })
+    if (dirty && (next !== page || courseId !== selectedCourse?.id)) { setPendingNavigation({ page: next, courseId }); return }
+    finishNavigation(next, courseId)
+  }
+  function finishNavigation(next: Page, courseId: string) {
+    if (next === 'editor' && page !== 'editor') {
+      const course = courses.find(item => item.id === courseId)
+      if (!course) return
+      setDraft(structuredClone(course)); setIsNew(false); setFocusedVideoId(undefined); setWarnings([])
+    }
+    setSelectedCourseId(courseId); setPage(next); window.scrollTo({ top: 0, behavior: 'instant' })
   }
   function openCourse(course: Course, newCourse = false, videoId?: string) {
     if (workspaceSaveLock.current) return
     setFocusedVideoId(videoId)
+    if (!newCourse) setSelectedCourseId(course.id)
     setDraft(structuredClone(course)); setIsNew(newCourse); setDirty(newCourse); setPage('editor'); setWarnings([])
   }
   function imported(result: ImportResult, sample = false, studyGoal: StudyGoal | null = null) {
@@ -89,7 +105,7 @@ export default function App() {
     } else saved = { ...normalized, updated_at: new Date().toISOString(), revision: course.revision + 1 }
     const next = isNew ? [saved, ...courses] : courses.map(c => c.id === saved.id ? saved : c)
     if (!user) saveDemo(next)
-    setCourses(next); setDirty(false); setPage('courses'); notify(isNew ? 'Your course is ready. A great place to begin.' : 'Course changes saved.')
+    setCourses(next); setSelectedCourseId(saved.id); setDirty(false); setPage('courses'); notify(isNew ? 'Your course is ready. A great place to begin.' : 'Course changes saved.')
   }
   async function saveWorkspaceCourse(course: Course, sheet = false): Promise<Course> {
     if (workspaceSaveLock.current) throw new Error('Another change is still saving. Please try again in a moment.')
@@ -134,7 +150,7 @@ export default function App() {
         <button className={`nav-item ${page === 'courses' || page === 'editor' ? 'active' : ''}`} onClick={() => navigate('courses')}><BookOpen size={19}/><span>My courses</span><span className="nav-count">{courses.length}</span></button>
         <button className={`nav-item ${page === 'import' ? 'active' : ''}`} onClick={() => navigate('import')}><Plus size={19}/><span>Import course</span></button>
         <div className="nav-divider"/>
-        {workspacePages.map(({ id, label, icon: Icon }) => <button className={`nav-item ${page === id ? "active" : ""}`} aria-current={page === id ? "page" : undefined} key={id} onClick={() => navigate(id)}><Icon size={19}/><span>{label}</span></button>)}
+        {workspacePages.map(({ id, label, icon: Icon }) => <button className={`nav-item ${page === id ? 'active' : ''}`} aria-current={page === id ? 'page' : undefined} key={id} onClick={() => navigate(id)}><Icon size={19}/><span>{label}</span></button>)}
       </nav>
       <div className="sidebar-bottom"><div className="growth-note"><span className="growth-icon"><Leaf size={20}/></span><strong>Big goals. Small steps.</strong><p>A little learning today.<br/>A little closer tomorrow.</p><span className="growth-decoration" aria-hidden="true">✳</span></div>
         <button className={`nav-item ${page === 'settings' ? 'active' : ''}`} onClick={() => navigate('settings')}><Settings2 size={19}/><span>Settings</span></button>
@@ -143,15 +159,20 @@ export default function App() {
     </aside>
     <div className="main-shell">
       <header className="topbar"><div className="breadcrumb"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileMenu(true)}><Menu size={21}/></button><span>Workspace</span><ChevronRight size={14}/><strong>{pageTitles[page]}</strong></div><div className="topbar-actions"><span className="workspace-status"><i/>{user ? 'Your workspace' : 'Local demo'}</span><button className="icon-button" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => setDark(!dark)}>{dark ? <Sun size={19}/> : <Moon size={19}/>}</button>{!user && <button className="sign-in" onClick={() => setAuthOpen(true)}>Sign in <ArrowUp size={13} className="diagonal"/></button>}</div></header>
-      <main id="main-content"><AnimatePresence mode="wait"><motion.div key={page} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: 0.2 }}>
+      <main id="main-content"><AnimatePresence mode="wait"><motion.div key={`${page}:${isWorkspacePage ? selectedCourse?.id || 'empty' : ''}:${discardVersion}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }} transition={{ duration: 0.2 }}>
+        {(isWorkspacePage || (page === 'editor' && !isNew)) && selectedCourse && <section className="course-workspace-header" aria-label="Current course">
+          {page !== 'editor' && <button className="back-link" onClick={() => navigate('courses')}><ArrowLeft size={16}/>Back to my courses</button>}
+          <div className="course-workspace-title"><BookOpen size={21}/><div><strong>{page === 'editor' ? draft?.title : selectedCourse.title}</strong><small>{courseProgress(selectedCourse)}% complete</small></div></div>
+          {page !== 'editor' && <button className="button secondary" onClick={() => navigate('editor')}><Layers3 size={16}/>Organize course</button>}
+        </section>}
         {page === 'courses' && <Courses courses={courses} loading={loading} loadError={loadError} user={user} onImport={() => navigate('import')} onOpen={course => openCourse(course)} onRetry={async () => { setLoading(true); setLoadError(''); try { setCourses(await api<Course[]>('/courses')) } catch (error) { setLoadError((error as Error).message) } finally { setLoading(false) } }} />}
         {page === 'import' && <ImportCourse user={user} onImported={imported} onLogin={() => setAuthOpen(true)} onBack={() => navigate('courses')}/>}
         {page === 'editor' && draft && <CourseEditor course={draft} warnings={warnings} onChange={course => { setDraft(course); setDirty(true) }} onSave={saveCourse} onBack={() => navigate('courses')} focusedVideoId={focusedVideoId} />}
         {workspacePages.some(item => item.id === page) && (loading ? <p className="workspace-loading" role="status">Loading your workspace?</p> : loadError ? <div className="empty-state"><h2>We couldn?t load your workspace</h2><p role="alert">{loadError}</p><button className="button secondary" onClick={() => void reloadCourses()}>Try again</button></div> : <>
-          {page === 'dashboard' && <Dashboard courses={courses} onOpen={(course, videoId) => openCourse(course, false, videoId)} onImport={() => navigate('import')}/>}
-          {page === 'path' && <LearningPath courses={courses} onOpen={(course, videoId) => openCourse(course, false, videoId)} onImport={() => navigate('import')} onSave={saveWorkspaceCourse}/>}
-          {page === 'sheet' && <StudySheet courses={courses} onImport={() => navigate('import')} onSave={saveWorkspaceCourse} onDirty={setDirty}/>}
-          {page === 'rewards' && <Rewards courses={courses} learner={user?.name || 'Independent learner'} onOpen={(course, videoId) => openCourse(course, false, videoId)} onImport={() => navigate('import')}/>}
+          {page === 'dashboard' && <Dashboard courses={courseScope} onOpen={(course, videoId) => openCourse(course, false, videoId)} onImport={() => navigate('import')}/>}
+          {page === 'path' && <LearningPath courses={courseScope} onOpen={(course, videoId) => openCourse(course, false, videoId)} onImport={() => navigate('import')} onSave={saveWorkspaceCourse}/>}
+          {page === 'sheet' && <StudySheet courses={courseScope} onImport={() => navigate('import')} onSave={saveWorkspaceCourse} onDirty={setDirty}/>}
+          {page === 'rewards' && <Rewards courses={courseScope} learner={user?.name || 'Independent learner'} onOpen={(course, videoId) => openCourse(course, false, videoId)} onImport={() => navigate('import')}/>}
         </>)}
         {page === 'settings' && <div className="settings-page"><div className="eyebrow">MAKE YOURSELF AT HOME</div><h1>Your space, your way.</h1><p className="page-description">A few little things that make learning feel better.</p><section className="panel settings-panel"><div><h2>Appearance</h2><p>Choose the look that feels right for you.</p></div><div className="segmented"><button className={!dark ? 'selected' : ''} onClick={() => setDark(false)}><Sun size={16}/>Light</button><button className={dark ? 'selected' : ''} onClick={() => setDark(true)}><Moon size={16}/>Dark</button></div></section><section className="panel settings-panel"><div><h2>Your account</h2><p>{user ? user.email : 'Demo courses stay in this browser. Sign in to save real courses to your account.'}</p></div><button className="button secondary" onClick={() => user ? void signOut() : setAuthOpen(true)}>{user ? <LogOut size={16}/> : <ArrowRight size={16}/>}{user ? 'Sign out' : 'Sign in'}</button></section><div className="info-note"><Sparkles size={19}/><span>Mark lessons complete manually. Your dashboard, learning path, study sheet, and rewards reflect your saved progress.</span></div></div>}
       </motion.div></AnimatePresence></main>
@@ -159,7 +180,7 @@ export default function App() {
     </div>
     <AnimatePresence>{toast && <motion.div role="status" className="toast" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}><span>{toast}</span><button className="icon-button" onClick={() => setToast('')} aria-label="Dismiss notification"><X size={16}/></button></motion.div>}</AnimatePresence>
     {authOpen && <AuthModal onClose={() => setAuthOpen(false)} onSuccess={authenticated}/>}
-    {pendingPage && <Dialog title="Keep your changes?" onClose={() => setPendingPage(null)}><p>You have unsaved changes. Stay here to save them, or leave and discard this draft.</p><div className="dialog-actions"><button className="button secondary" onClick={() => { setDirty(false); setPage(pendingPage); setPendingPage(null) }}>Discard changes</button><button className="button primary" autoFocus onClick={() => setPendingPage(null)}>Keep editing</button></div></Dialog>}
+    {pendingNavigation && <Dialog title="Keep your changes?" onClose={() => setPendingNavigation(null)}><p>You have unsaved changes. Stay here to save them, or leave and discard this draft.</p><div className="dialog-actions"><button className="button secondary" onClick={() => { setDirty(false); setDiscardVersion(version => version + 1); finishNavigation(pendingNavigation.page, pendingNavigation.courseId); setPendingNavigation(null) }}>Discard changes</button><button className="button primary" autoFocus onClick={() => setPendingNavigation(null)}>Keep editing</button></div></Dialog>}
   </div>
 }
 
@@ -226,6 +247,9 @@ function CourseEditor({ course, warnings, onChange, onSave, onBack, focusedVideo
     return () => cancelAnimationFrame(frame)
   }, [focusedVideoId])
   const [undo, setUndo] = useState<Course | null>(null)
+  const initialVideos = useRef(course.videos)
+  const [splitVideoId, setSplitVideoId] = useState<string | null>(null)
+  const splitVideo = course.videos.find(video => video.id === splitVideoId)
   const [goalDraft, setGoalDraft] = useState(() => goalToDraft(course.study_goal))
   const initialTarget = useRef(course.study_goal?.target_at)
   const [moduleTitle, setModuleTitle] = useState('')
@@ -234,12 +258,12 @@ function CourseEditor({ course, warnings, onChange, onSave, onBack, focusedVideo
   const [announcement, setAnnouncement] = useState('')
   function edit(next: Course) { setUndo(structuredClone(course)); onChange(next) }
   async function save() { setSaving(true); setError(''); try { await onSave({ ...course, study_goal: goalFromDraft(goalDraft, new Date(), initialTarget.current) }) } catch (e) { setError((e as Error).message) } finally { setSaving(false) } }
-  return <div className="editor-page"><button className="back-link" onClick={onBack}><ArrowLeft size={16}/>Back to my courses</button><div className="page-title-row"><div><div className="eyebrow">A LITTLE STRUCTURE. A LOT OF POSSIBILITY.</div><h1>Make this course yours<span className="green-dot">.</span></h1><p className="page-description">Arrange your lessons into a path that makes sense to you.</p></div><button className="button primary" disabled={saving || !course.title.trim() || !course.videos.length} onClick={() => void save()}>{saving ? <LoaderCircle className="spin" size={17}/> : <Check size={17}/>}Save course</button></div>
+  return <div className="editor-page">{splitVideo && <Dialog title="Split video into lessons" onClose={() => setSplitVideoId(null)}><SplitLesson video={splitVideo} onCancel={() => setSplitVideoId(null)} onApply={parts => { edit(splitLesson(course, splitVideo.id, parts)); setSplitVideoId(null); setAnnouncement(`Created ${parts.length} lessons. Save your course to keep them. Undo is available.`) }}/></Dialog>}<button className="back-link" onClick={onBack}><ArrowLeft size={16}/>Back to my courses</button><div className="page-title-row"><div><div className="eyebrow">A LITTLE STRUCTURE. A LOT OF POSSIBILITY.</div><h1>Make this course yours<span className="green-dot">.</span></h1><p className="page-description">Arrange your lessons into a path that makes sense to you.</p></div><button className="button primary" disabled={saving || !course.title.trim() || !course.videos.length} onClick={() => void save()}>{saving ? <LoaderCircle className="spin" size={17}/> : <Check size={17}/>}Save course</button></div>
     <div className="editor-layout"><div><section className="panel course-fields"><label className="field-label" htmlFor="course-title">Course title</label><input id="course-title" className="text-input" value={course.title} maxLength={200} disabled={saving} onChange={e => onChange({ ...course, title: e.target.value })}/><label className="field-label" htmlFor="course-description">A note to your future self <span>(optional)</span></label><input id="course-description" className="text-input" placeholder="Why do you want to learn this?" value={course.description} maxLength={1000} disabled={saving} onChange={e => onChange({ ...course, description: e.target.value })}/></section>
       <section className="panel editor-goal-panel"><StudyGoalFields value={goalDraft} onChange={value => { setGoalDraft(value); onChange(course) }} disabled={saving} videos={course.videos}/></section>
       {warnings.length > 0 && <details className="warning-box" open><summary>{warnings.length} import {warnings.length === 1 ? 'notice' : 'notices'} — here’s what we skipped</summary><ul>{warnings.map((w, i) => <li key={i}><strong>{w.title}</strong>: {w.reason}</li>)}</ul></details>}
       <CourseProgressSummary course={course}/>
-      <div className="lesson-header"><h2>Your lessons <span>{course.videos.length}</span></h2><button className="text-button" disabled={!undo || saving} onClick={() => { if (undo) { onChange(undo); setUndo(null); setAnnouncement('Last change undone.') } }}><Undo2 size={15}/>Undo</button></div><p className="lesson-hint">Use the arrows to reorder. Keyboard: focus a lesson, then Alt + ↑ / ↓.</p><div className="lessons-list" aria-label="Course lessons">{course.videos.map((video, index) => <div className={`lesson-item ${video.progress === 100 ? "is-complete" : ""}`} key={video.id} id={`lesson-${video.id}`}><div className="lesson-row" tabIndex={0} aria-label={`Lesson ${index + 1}: ${video.title}`} onKeyDown={event => { if (!saving && event.target === event.currentTarget && event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); edit({ ...course, videos: moveVideo(course.videos, video.id, event.key === 'ArrowUp' ? -1 : 1) }); setAnnouncement(`Moved ${video.title}.`) } }}><span className="lesson-number">{String(index + 1).padStart(2, '0')}</span><a className={`lesson-thumbnail ${course.palette}`} href={course.is_demo ? undefined : `https://www.youtube.com/watch?v=${encodeURIComponent(video.youtube_id)}`} target={course.is_demo ? undefined : "_blank"} rel="noopener noreferrer" aria-label={course.is_demo ? undefined : `Watch ${video.title} on YouTube (opens in a new tab)`}>{video.thumbnail ? <img src={video.thumbnail} alt=""/> : <Youtube size={24}/>}<span>{timestamp(video.duration_seconds)}</span></a><div className="lesson-info"><h3>{course.is_demo ? video.title : <a className="lesson-video-link" href={`https://www.youtube.com/watch?v=${encodeURIComponent(video.youtube_id)}`} target="_blank" rel="noopener noreferrer" aria-label={`Watch ${video.title} on YouTube (opens in a new tab)`}>{video.title}</a>}</h3><p>{video.channel}</p><label><span className="sr-only">Module for {video.title}</span><select disabled={saving} value={video.module_id || ''} onChange={event => edit({ ...course, videos: course.videos.map(v => v.id === video.id ? { ...v, module_id: event.target.value || null } : v) })}><option value="">Ungrouped</option>{course.modules.map(module => <option key={module.id} value={module.id}>{module.title}</option>)}</select></label><LessonCompletion video={video} disabled={saving} onChange={completed => { edit(markLessonComplete(course, video.id, completed)); setAnnouncement(`${video.title} marked ${completed ? "complete" : "not complete"}.`) }}/></div><div className="lesson-actions"><button className="icon-button" disabled={index === 0 || saving} aria-label={`Move ${video.title} up`} onClick={() => { edit({ ...course, videos: moveVideo(course.videos, video.id, -1) }); setAnnouncement(`Moved ${video.title} up.`) }}><ArrowUp size={16}/></button><button className="icon-button" disabled={index === course.videos.length - 1 || saving} aria-label={`Move ${video.title} down`} onClick={() => { edit({ ...course, videos: moveVideo(course.videos, video.id, 1) }); setAnnouncement(`Moved ${video.title} down.`) }}><ArrowDown size={16}/></button><button className="icon-button delete-button" disabled={saving} aria-label={`Remove ${video.title}`} onClick={() => { edit({ ...course, videos: course.videos.filter(v => v.id !== video.id) }); setAnnouncement(`Removed ${video.title}. Undo is available.`) }}><Trash2 size={15}/></button></div></div><LessonQuiz video={video} disabled={saving} onChange={attempt => onChange({ ...course, videos: course.videos.map(v => v.id === video.id ? { ...v, quiz_attempt: attempt } : v) })}/></div>)}</div>{course.videos.length === 0 && <div className="empty-state"><Youtube size={30}/><h3>No lessons left</h3><p>Undo the last removal or go back to import a new course.</p></div>}
+      <div className="lesson-header"><h2>Your lessons <span>{course.videos.length}</span></h2><button className="text-button" disabled={!undo || saving} onClick={() => { if (undo) { onChange(undo); setUndo(null); setAnnouncement('Last change undone.') } }}><Undo2 size={15}/>Undo</button></div><p className="lesson-hint">Use the arrows to reorder. Keyboard: focus a lesson, then Alt + ↑ / ↓.</p><div className="lessons-list" aria-label="Course lessons">{course.videos.map((video, index) => <div className={`lesson-item ${video.progress === 100 ? "is-complete" : ""}`} key={video.id} id={`lesson-${video.id}`}><div className="lesson-row" tabIndex={0} aria-label={`Lesson ${index + 1}: ${video.title}`} onKeyDown={event => { if (!saving && event.target === event.currentTarget && event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); edit({ ...course, videos: moveVideo(course.videos, video.id, event.key === 'ArrowUp' ? -1 : 1) }); setAnnouncement(`Moved ${video.title}.`) } }}><span className="lesson-number">{String(index + 1).padStart(2, '0')}</span><a className={`lesson-thumbnail ${course.palette}`} href={course.is_demo ? undefined : videoUrl(video)} target={course.is_demo ? undefined : "_blank"} rel="noopener noreferrer" aria-label={course.is_demo ? undefined : `Watch ${video.title} on YouTube (opens in a new tab)`}>{video.thumbnail ? <img src={video.thumbnail} alt=""/> : <Youtube size={24}/>}<span>{timestamp(video.duration_seconds)}</span></a><div className="lesson-info"><h3>{course.is_demo ? video.title : <a className="lesson-video-link" href={videoUrl(video)} target="_blank" rel="noopener noreferrer" aria-label={`Watch ${video.title} on YouTube (opens in a new tab)`}>{video.title}</a>}</h3><p>{video.channel}</p>{video.segment && <p className="lesson-segment">{segmentLabel(video)}</p>}<label><span className="sr-only">Module for {video.title}</span><select disabled={saving} value={video.module_id || ''} onChange={event => edit({ ...course, videos: course.videos.map(v => v.id === video.id ? { ...v, module_id: event.target.value || null } : v) })}><option value="">Ungrouped</option>{course.modules.map(module => <option key={module.id} value={module.id}>{module.title}</option>)}</select></label><LessonCompletion video={video} disabled={saving} onChange={completed => { edit(markLessonComplete(course, video.id, completed)); setAnnouncement(`${video.title} marked ${completed ? "complete" : "not complete"}.`) }}/>{video.duration_seconds > 18000 && <p className="long-video-hint">Long video? Break it into lessons that fit your study time.</p>}{video.duration_seconds >= 120 && initialVideos.current.some(original => original.id === video.id && original.duration_seconds === video.duration_seconds) && <button className="text-button lesson-split-button" disabled={saving} aria-label={`Split ${video.title} into lessons`} onClick={() => setSplitVideoId(video.id)}><Scissors size={14}/>Split into lessons</button>}</div><div className="lesson-actions"><button className="icon-button" disabled={index === 0 || saving} aria-label={`Move ${video.title} up`} onClick={() => { edit({ ...course, videos: moveVideo(course.videos, video.id, -1) }); setAnnouncement(`Moved ${video.title} up.`) }}><ArrowUp size={16}/></button><button className="icon-button" disabled={index === course.videos.length - 1 || saving} aria-label={`Move ${video.title} down`} onClick={() => { edit({ ...course, videos: moveVideo(course.videos, video.id, 1) }); setAnnouncement(`Moved ${video.title} down.`) }}><ArrowDown size={16}/></button><button className="icon-button delete-button" disabled={saving} aria-label={`Remove ${video.title}`} onClick={() => { edit({ ...course, videos: course.videos.filter(v => v.id !== video.id) }); setAnnouncement(`Removed ${video.title}. Undo is available.`) }}><Trash2 size={15}/></button></div></div><LessonQuiz video={video} disabled={saving} onChange={attempt => onChange({ ...course, videos: course.videos.map(v => v.id === video.id ? { ...v, quiz_attempt: attempt } : v) })}/></div>)}</div>{course.videos.length === 0 && <div className="empty-state"><Youtube size={30}/><h3>No lessons left</h3><p>Undo the last removal or go back to import a new course.</p></div>}
       {error && <div className="error-message" role="alert">{error}</div>}<div className="editor-save"><span>{course.is_demo ? 'Saved locally in this browser.' : 'Saved privately to your account.'}</span><button className="button primary" disabled={saving || !course.title.trim() || !course.videos.length} onClick={() => void save()}>{saving ? <LoaderCircle className="spin" size={16}/> : <Check size={16}/>}Save course</button></div>
     </div><aside><section className="panel modules-panel"><span className="stat-icon lavender"><Layers3 size={21}/></span><h2>Small, meaningful chapters.</h2><p>Group related lessons into modules. Give each one a clear purpose.</p><form onSubmit={event => { event.preventDefault(); if (moduleTitle.trim()) { edit({ ...course, modules: [...course.modules, { id: crypto.randomUUID(), title: moduleTitle.trim() }] }); setModuleTitle('') } }}><label className="field-label" htmlFor="module-title">New module</label><div className="module-input-row"><input id="module-title" className="text-input" placeholder="e.g. The foundations" maxLength={120} value={moduleTitle} disabled={saving} onChange={e => setModuleTitle(e.target.value)}/><button className="button primary" disabled={!moduleTitle.trim() || saving} aria-label="Add module"><Plus size={19}/></button></div></form><div className="module-list">{course.modules.map((module, index) => <div className="module-item" key={module.id}><span className="module-index">{String(index + 1).padStart(2, '0')}</span><div><input aria-label={`Rename module ${module.title}`} maxLength={120} value={module.title} disabled={saving} onChange={e => onChange({ ...course, modules: course.modules.map(m => m.id === module.id ? { ...m, title: e.target.value } : m) })}/><small>{course.videos.filter(v => v.module_id === module.id).length} lessons</small></div><button className="icon-button" disabled={saving} aria-label={`Remove module ${module.title}`} onClick={() => edit({ ...course, modules: course.modules.filter(m => m.id !== module.id), videos: course.videos.map(v => v.module_id === module.id ? { ...v, module_id: null } : v) })}><X size={14}/></button></div>)}</div></section><div className="course-summary"><div><span>Lessons</span><strong>{course.videos.length}</strong></div><div><span>Total video time</span><strong>{duration(course.videos.reduce((sum, v) => sum + v.duration_seconds, 0))}</strong></div><div><span>Modules</span><strong>{course.modules.length}</strong></div></div><div className="info-note"><Leaf size={19}/><span>Follow your learning path, keep notes in your study sheet, and celebrate each milestone.</span></div></aside></div><div className="sr-only" role="status">{announcement}</div>
   </div>
@@ -249,11 +273,11 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
-    ref.current?.querySelector<HTMLElement>('input, button')?.focus()
+    ref.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus()
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
       if (event.key === 'Tab') {
-        const items = ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), a[href], [tabindex="0"]')
+        const items = ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')
         if (!items?.length) return
         const first = items[0], last = items[items.length - 1]
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }

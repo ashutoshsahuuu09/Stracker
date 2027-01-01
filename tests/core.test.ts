@@ -5,6 +5,45 @@ import { demoCourses } from '../src/demo.ts'
 import { emptyGoalDraft, estimateGoal, goalFromDraft, goalToDraft } from '../src/schedule.ts'
 import { answersForQuiz, quizComplete, quizForTitle, quizScore, topics } from '../src/quiz.ts'
 import { completionCertificate, csvCell, lessonQuizResult, nextLesson, rewardBadges, studySheetCsv, workspaceStats } from '../src/workspace.ts'
+import { planParts, splitLesson, videoUrl } from '../src/segments.ts'
+
+test('long video splitting preserves total duration, progress, notes, and source timestamps', () => {
+  const course = demoCourses()[0]
+  const video = { ...course.videos[0], duration_seconds: 30752, progress: 100, manual_completed: true, notes: 'Original notes', challenges: 'Review this', actual_seconds: 400, watched_ranges: [{ start: 3500, end: 3700 }] }
+  course.videos = [video]
+  const parts = planParts(video, { minutes: 60 })
+  assert.equal(parts.length, 9)
+  assert.equal(parts.at(-1)!.end - parts.at(-1)!.start, 1952)
+  const split = splitLesson(course, video.id, parts)
+  assert.equal(new Set(split.videos.map(item => item.id)).size, 9)
+  assert.equal(split.videos[0].id, video.id)
+  assert.equal(split.videos.reduce((sum, item) => sum + item.duration_seconds, 0), 30752)
+  assert.equal(courseProgress(split), 100)
+  assert.equal(split.videos[0].notes, 'Original notes')
+  assert.equal(split.videos[1].notes, '')
+  assert.deepEqual(split.videos[0].watched_ranges, [{ start: 3500, end: 3600 }])
+  assert.deepEqual(split.videos[1].watched_ranges, [{ start: 0, end: 100 }])
+  assert.ok(Math.abs(split.videos.reduce((sum, item) => sum + item.actual_seconds, 0) - 400) < 0.000001)
+  assert.ok(videoUrl(split.videos[1]).endsWith('&t=3600s'))
+  assert.equal(course.videos.length, 1)
+  const custom = planParts(video, { timestamps: '1:00:00\n2:30:00' })
+  assert.deepEqual(custom.map(part => part.start), [0, 3600, 9000])
+  const reSplit = splitLesson(split, split.videos[1].id, planParts(split.videos[1], { minutes: 30 }))
+  assert.equal(reSplit.videos[2].segment!.start_seconds, 5400)
+  assert.equal(reSplit.videos[2].segment!.source_duration_seconds, 30752)
+})
+
+test('split plans reject invalid times and keep short final parts without gaps', () => {
+  const video = { ...demoCourses()[0].videos[0], duration_seconds: 3601 }
+  assert.deepEqual(planParts(video, { minutes: 60 }).map(part => [part.start, part.end]), [[0, 3600], [3600, 3601]])
+  for (const timestamps of ['', '0:00', '60:01', '30:00,20:00', '30:00,30:00', '1:99:00', '-1:00', 'abc']) {
+    assert.throws(() => planParts(video, { timestamps }))
+  }
+  for (const minutes of [0, NaN, Infinity, 61]) assert.throws(() => planParts(video, { minutes }))
+  assert.throws(() => planParts({ ...video, duration_seconds: 360000 }, { minutes: 1 }))
+  const course = { ...demoCourses()[0], videos: [video] }
+  assert.throws(() => splitLesson(course, video.id, [{ start: 0, end: 1800, title: 'A' }, { start: 1801, end: 3601, title: 'B' }]))
+})
 
 test('dashboard and rewards reflect saved progress without accumulating toggle points', () => {
   let course = demoCourses()[0]

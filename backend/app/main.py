@@ -13,8 +13,9 @@ from pymongo import MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from .config import Settings, get_settings
-from .models import Course, CourseInput, ImportRequest, ImportResult, Login, QuizAttempt, Registration, StudySheetUpdate, UserPublic, WatchedRange, utcnow
+from .models import Course, CourseInput, ImportRequest, ImportResult, Login, Registration, StudySheetUpdate, UserPublic, utcnow
 from .youtube import YouTubeService
+from .segments import reconcile_lessons
 
 passwords = PasswordHash.recommended()
 DUMMY_HASH = passwords.hash("not-a-real-password-for-studytrack")
@@ -181,28 +182,11 @@ def create_app(settings: Settings | None = None, database=None) -> FastAPI:
         existing = database.courses.find_one({"id": course_id, "owner_id": user["id"]})
         if not existing:
             raise HTTPException(404, "Course not found.")
-        previous = {video["id"]: video for video in existing["videos"]}
         previous_goal = existing.get("study_goal") or {}
         if (body.study_goal and body.study_goal.target_at != previous_goal.get("target_at")
                 and body.study_goal.target_at <= utcnow()):
             raise HTTPException(422, "Choose a completion date and time in the future.")
-        for video in body.videos:
-            old = previous.get(video.id)
-            if not old or old["youtube_id"] != video.youtube_id or old["duration_seconds"] != video.duration_seconds:
-                raise HTTPException(422, "The organizer can reorder, group, or remove existing lessons. Import new videos as a new course.")
-            if "quiz_attempt" not in video.model_fields_set and old.get("quiz_attempt") is not None:
-                video.quiz_attempt = QuizAttempt.model_validate(old["quiz_attempt"])
-            # Preserve measured watch data and notes; manual completion only
-            # changes the completion percentage, never time actually watched.
-            for field in ("progress", "actual_seconds", "watched_ranges", "notes", "challenges"):
-                value = old.get(field, getattr(video, field))
-                if field == "watched_ranges":
-                    value = [WatchedRange.model_validate(interval) for interval in value]
-                setattr(video, field, value)
-            if video.manual_completed is None:
-                video.manual_completed = old.get("manual_completed")
-            if video.manual_completed is not None:
-                video.progress = 100 if video.manual_completed else 0
+        reconcile_lessons(existing["videos"], body.videos)
         updated = {**body.model_dump(), "updated_at": utcnow(), "revision": body.revision + 1}
         # An older frontend may omit this field. Explicit null clears the goal;
         # omission preserves the saved goal rather than silently deleting it.

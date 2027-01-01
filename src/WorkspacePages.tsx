@@ -3,6 +3,7 @@ import { ArrowRight, Award, BookOpen, Check, CheckCircle2, Clock3, Download, Ext
 import type { Course, Video } from './types'
 import { courseProgress, duration, markLessonComplete, timestamp } from './core'
 import { completionCertificate, downloadText, lessonQuizResult, nextLesson, rewardBadges, studySheetCsv, workspaceStats } from './workspace'
+import { segmentLabel, videoUrl } from './segments'
 import './workspace.css'
 
 type OpenCourse = (course: Course, videoId?: string) => void
@@ -16,10 +17,6 @@ function EmptyWorkspace({ onImport }: { onImport: () => void }) {
   return <div className="empty-state"><BookOpen size={32}/><h3>Your next chapter starts with a course</h3><p>Import videos to build a learning path, take notes, and earn your first milestone.</p><button className="button primary" onClick={onImport}>Import a course<ArrowRight size={15}/></button></div>
 }
 
-function CoursePicker({ courses, value, onChange, disabled = false }: { courses: Course[]; value: string; onChange: (id: string) => void; disabled?: boolean }) {
-  return <label className="workspace-picker"><span>Choose course</span><select className="text-input" aria-label="Choose course" value={value} disabled={disabled} onChange={event => onChange(event.target.value)}>{courses.map(course => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>
-}
-
 function Progress({ value, label }: { value: number; label: string }) {
   return <div className="workspace-progress" role="progressbar" aria-label={label} aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${value}%` }}/></div>
 }
@@ -31,7 +28,7 @@ export function Dashboard({ courses, onOpen, onImport }: { courses: Course[]; on
   return <div className="workspace-page"><PageHeading title="Dashboard" description="A clear view of where you are and what comes next."/>
     {!courses.length ? <EmptyWorkspace onImport={onImport}/> : <>
       <div className="workspace-stats">
-        <div className="panel metric"><span>Overall progress</span><strong>{stats.progress}%</strong><small>Weighted by video duration</small></div>
+        <div className="panel metric"><span>Course progress</span><strong>{stats.progress}%</strong><small>Weighted by video duration</small></div>
         <div className="panel metric"><span>Lessons completed</span><strong>{stats.completed}<small> / {stats.lessons}</small></strong><small>{stats.finishedCourses} courses completed</small></div>
         <div className="panel metric"><span>Video time remaining</span><strong>{duration(stats.remainingSeconds)}</strong><small>At 1× playback speed</small></div>
         <div className="panel metric"><span>Learning points</span><strong>{stats.points}</strong><small>{stats.perfectQuizzes} perfect topic quizzes</small></div>
@@ -48,11 +45,10 @@ export function Dashboard({ courses, onOpen, onImport }: { courses: Course[]; on
 }
 
 export function LearningPath({ courses, onOpen, onImport, onSave }: { courses: Course[]; onOpen: OpenCourse; onImport: () => void; onSave: SaveCourse }) {
-  const [selected, setSelected] = useState(courses[0]?.id || '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
-  const course = courses.find(item => item.id === selected) || courses[0]
+  const course = courses[0]
   const next = course?.videos.find(video => video.progress < 100)
   async function toggle(video: Video) {
     setBusy(true); setError(''); setStatus('')
@@ -62,7 +58,7 @@ export function LearningPath({ courses, onOpen, onImport, onSave }: { courses: C
   }
   return <div className="workspace-page"><PageHeading title="Learning path" description="Follow your course in order, or revisit any lesson. Completion changes save immediately."/>
     {!course ? <EmptyWorkspace onImport={onImport}/> : <>
-      <div className="workspace-toolbar"><CoursePicker courses={courses} value={course.id} onChange={id => { setSelected(id); setError(''); setStatus('') }} disabled={busy}/><button className="button secondary" disabled={busy} onClick={() => onOpen(course)}>Organize lessons<ArrowRight size={15}/></button></div>
+      <div className="workspace-toolbar"><button className="button secondary" disabled={busy} onClick={() => onOpen(course)}>Organize lessons<ArrowRight size={15}/></button></div>
       <section className="panel path-overview"><div><h2>{course.title}</h2><p>{course.videos.filter(video => video.progress === 100).length} of {course.videos.length} lessons complete · {courseProgress(course)}%</p></div><Progress value={courseProgress(course)} label="Learning path progress"/></section>
       {error && <p className="error-message" role="alert">{error}</p>}<p className="workspace-feedback" role="status">{busy ? 'Saving completion…' : status}</p>
       {next && <button className="path-continue" disabled={busy} onClick={() => onOpen(course, next.id)}><BookOpen size={18}/><span>Up next: <strong>{next.title}</strong></span><ArrowRight size={17}/></button>}
@@ -72,8 +68,8 @@ export function LearningPath({ courses, onOpen, onImport, onSave }: { courses: C
         const startsModule = index === 0 || course.videos[index - 1].module_id !== video.module_id
         return <li key={video.id} className={`path-node ${completed ? 'done' : next?.id === video.id ? 'current' : ''}`}>
           <span className="path-marker" aria-hidden="true">{completed ? <Check size={18}/> : index + 1}</span>
-          <div className="panel path-card">{startsModule && <p className="path-module">{module?.title || 'Ungrouped lessons'}</p>}<div className="path-card-heading"><h3>{video.title}</h3><span className="path-status">{completed ? 'Completed' : next?.id === video.id ? 'Up next' : 'Not completed'}</span></div><p>{timestamp(video.duration_seconds)} · {video.channel}</p>
-            <div className="path-card-actions"><label className="path-checkbox"><input type="checkbox" aria-label={`Mark ${video.title} complete`} checked={completed} disabled={busy} onChange={() => void toggle(video)}/>{completed ? 'Completed' : 'Mark complete'}</label><button className="text-button" disabled={busy} onClick={() => onOpen(course, video.id)}>Open lesson & quiz<ArrowRight size={14}/></button>{!course.is_demo && <a className="workspace-link" href={`https://www.youtube.com/watch?v=${encodeURIComponent(video.youtube_id)}`} target="_blank" rel="noopener noreferrer">Watch video<ExternalLink size={13}/><span className="sr-only"> (opens in a new tab)</span></a>}</div>
+          <div className="panel path-card">{startsModule && <p className="path-module">{module?.title || 'Ungrouped lessons'}</p>}<div className="path-card-heading"><h3>{video.title}</h3><span className="path-status">{completed ? 'Completed' : next?.id === video.id ? 'Up next' : 'Not completed'}</span></div><p>{timestamp(video.duration_seconds)} · {video.channel}{video.segment && <> | {segmentLabel(video)}</>}</p>
+            <div className="path-card-actions"><label className="path-checkbox"><input type="checkbox" aria-label={`Mark ${video.title} complete`} checked={completed} disabled={busy} onChange={() => void toggle(video)}/>{completed ? 'Completed' : 'Mark complete'}</label><button className="text-button" disabled={busy} onClick={() => onOpen(course, video.id)}>Open lesson & quiz<ArrowRight size={14}/></button>{!course.is_demo && <a className="workspace-link" href={videoUrl(video)} target="_blank" rel="noopener noreferrer">Watch video<ExternalLink size={13}/><span className="sr-only"> (opens in a new tab)</span></a>}</div>
           </div>
         </li>
       })}</ol>{!course.videos.length && <p className="workspace-placeholder">This course has no lessons.</p>}
@@ -82,14 +78,13 @@ export function LearningPath({ courses, onOpen, onImport, onSave }: { courses: C
 }
 
 export function StudySheet({ courses, onImport, onSave, onDirty }: { courses: Course[]; onImport: () => void; onSave: SaveCourse; onDirty: (dirty: boolean) => void }) {
-  const [selected, setSelected] = useState(courses[0]?.id || '')
   const [draft, setDraft] = useState<Course | null>(null)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('all')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
-  const saved = courses.find(item => item.id === selected) || courses[0]
+  const saved = courses[0]
   const course = draft || saved
   const visible = course?.videos.filter(video => {
     const text = `${video.title} ${video.notes} ${video.challenges}`.toLowerCase()
@@ -110,12 +105,12 @@ export function StudySheet({ courses, onImport, onSave, onDirty }: { courses: Co
     {course && <button className="button secondary" disabled={!visible.length || busy} onClick={() => downloadText(studySheetCsv(course, visible), 'studytrack-study-sheet.csv', 'text/csv;charset=utf-8')}><Download size={16}/>Export visible rows</button>}
     </PageHeading>
     {!course ? <EmptyWorkspace onImport={onImport}/> : <>
-      <div className="workspace-toolbar"><CoursePicker courses={courses} value={course.id} disabled={!!draft || busy} onChange={id => { setSelected(id); setError(''); setStatus(''); setSearch(''); setFilter('all') }}/><label className="workspace-search"><Search size={16}/><input aria-label="Search study sheet" placeholder="Search lessons and notes…" value={search} onChange={event => setSearch(event.target.value)}/></label><label className="workspace-filter"><span className="sr-only">Filter study sheet</span><select aria-label="Filter study sheet" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All lessons</option><option value="remaining">Not completed</option><option value="done">Completed</option><option value="challenges">Has challenges</option></select></label></div>
+      <div className="workspace-toolbar"><label className="workspace-search"><Search size={16}/><input aria-label="Search study sheet" placeholder="Search lessons and notes…" value={search} onChange={event => setSearch(event.target.value)}/></label><label className="workspace-filter"><span className="sr-only">Filter study sheet</span><select aria-label="Filter study sheet" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">All lessons</option><option value="remaining">Not completed</option><option value="done">Completed</option><option value="challenges">Has challenges</option></select></label></div>
       <div className="sheet-save-bar"><span>{draft ? 'Unsaved changes — save or discard before switching courses.' : `${visible.length} of ${course.videos.length} lessons shown`}</span><div>{draft && <button className="button secondary" disabled={busy} onClick={() => { setDraft(null); onDirty(false); setError(''); setStatus('Changes discarded.') }}>Discard changes</button>}<button className="button primary" disabled={!draft || busy} onClick={() => void save()}><Save size={15}/>{busy ? 'Saving…' : 'Save study sheet'}</button></div></div>
       {error && <p className="error-message" role="alert">{error}</p>}<p className="workspace-feedback" role="status">{status}</p>
       <div className="sheet-table-wrap" tabIndex={0} role="region" aria-label="Study sheet table"><table className="sheet-table"><caption className="sr-only">Lesson completion, quiz results, notes, and challenges for {course.title}</caption><thead><tr><th scope="col">Done</th><th scope="col">Lesson</th><th scope="col">Quiz</th><th scope="col">Notes</th><th scope="col">Challenges / next steps</th></tr></thead><tbody>{visible.map(video => {
         const result = lessonQuizResult(video)
-        return <tr key={video.id} className={video.progress === 100 ? 'sheet-completed' : ''}><td><input type="checkbox" aria-label={`Mark ${video.title} complete`} checked={video.progress === 100} disabled={busy} onChange={event => edit(video.id, { progress: event.target.checked ? 100 : 0, manual_completed: event.target.checked })}/></td><th scope="row"><strong>{video.title}</strong><small>{course.modules.find(module => module.id === video.module_id)?.title || 'Ungrouped'} · {timestamp(video.duration_seconds)}</small>{!course.is_demo && <a className="workspace-link" href={`https://www.youtube.com/watch?v=${encodeURIComponent(video.youtube_id)}`} target="_blank" rel="noopener noreferrer">Watch<ExternalLink size={12}/><span className="sr-only"> (opens in a new tab)</span></a>}</th><td>{result ? `${result.score}/${result.total}` : '—'}</td><td><textarea aria-label={`Notes for ${video.title}`} maxLength={20000} rows={3} value={video.notes} disabled={busy} onChange={event => edit(video.id, { notes: event.target.value })} placeholder="What did you learn?"/></td><td><textarea aria-label={`Challenges for ${video.title}`} maxLength={10000} rows={3} value={video.challenges} disabled={busy} onChange={event => edit(video.id, { challenges: event.target.value })} placeholder="What needs another look?"/></td></tr>
+        return <tr key={video.id} className={video.progress === 100 ? 'sheet-completed' : ''}><td><input type="checkbox" aria-label={`Mark ${video.title} complete`} checked={video.progress === 100} disabled={busy} onChange={event => edit(video.id, { progress: event.target.checked ? 100 : 0, manual_completed: event.target.checked })}/></td><th scope="row"><strong>{video.title}</strong><small>{course.modules.find(module => module.id === video.module_id)?.title || 'Ungrouped'} · {timestamp(video.duration_seconds)}{video.segment && <> | {segmentLabel(video)}</>}</small>{!course.is_demo && <a className="workspace-link" href={videoUrl(video)} target="_blank" rel="noopener noreferrer">Watch<ExternalLink size={12}/><span className="sr-only"> (opens in a new tab)</span></a>}</th><td>{result ? `${result.score}/${result.total}` : '—'}</td><td><textarea aria-label={`Notes for ${video.title}`} maxLength={20000} rows={3} value={video.notes} disabled={busy} onChange={event => edit(video.id, { notes: event.target.value })} placeholder="What did you learn?"/></td><td><textarea aria-label={`Challenges for ${video.title}`} maxLength={10000} rows={3} value={video.challenges} disabled={busy} onChange={event => edit(video.id, { challenges: event.target.value })} placeholder="What needs another look?"/></td></tr>
       })}</tbody></table></div>
       {!visible.length && <div className="workspace-placeholder"><p>No lessons match these filters.</p><button className="text-button" onClick={() => { setSearch(''); setFilter('all') }}>Clear filters</button></div>}
       <p className="workspace-footnote">Exports include the visible rows and current edits. Notes and challenges stay with their lessons when you reorder a course.</p>
@@ -125,7 +120,7 @@ export function StudySheet({ courses, onImport, onSave, onDirty }: { courses: Co
 
 export function Rewards({ courses, learner, onImport, onOpen }: { courses: Course[]; learner: string; onImport: () => void; onOpen: OpenCourse }) {
   const stats = workspaceStats(courses)
-  const badges = rewardBadges(courses)
+  const badges = rewardBadges(courses, 'course')
   return <div className="workspace-page"><PageHeading title="Rewards" description="Small steps add up. These milestones come from your saved progress."/>
     {!courses.length ? <EmptyWorkspace onImport={onImport}/> : <>
       <section className="panel reward-hero"><span className="reward-emblem"><Trophy size={42}/></span><div><span className="eyebrow">KEEP GROWING</span><h2>{stats.points} learning points</h2><p>{badges.filter(badge => badge.earned).length} of {badges.length} badges earned · {stats.finishedCourses} courses completed</p></div></section>

@@ -65,6 +65,19 @@ class QuizAttempt(Model):
         return self
 
 
+class VideoSegment(Model):
+    source_lesson_id: Identifier
+    start_seconds: int = Field(ge=0, le=31_536_000)
+    end_seconds: int = Field(gt=0, le=31_536_000)
+    source_duration_seconds: int = Field(gt=0, le=31_536_000)
+
+    @model_validator(mode="after")
+    def valid_bounds(self):
+        if not self.start_seconds < self.end_seconds <= self.source_duration_seconds:
+            raise ValueError("Lesson segments must fit inside the original video.")
+        return self
+
+
 class Video(Model):
     id: Identifier = Field(default_factory=new_id)
     youtube_id: str = Field(pattern=r"^[A-Za-z0-9_-]{11}$")
@@ -72,6 +85,7 @@ class Video(Model):
     thumbnail: str = Field(max_length=2048)
     channel: str = Field(default="", max_length=200)
     duration_seconds: int = Field(gt=0, le=31_536_000)
+    segment: VideoSegment | None = None
     order: int = Field(ge=0)
     module_id: Identifier | None = None
     progress: float = Field(default=0, ge=0, le=100)
@@ -84,6 +98,8 @@ class Video(Model):
 
     @model_validator(mode="after")
     def validate_ranges(self):
+        if self.segment and self.duration_seconds != self.segment.end_seconds - self.segment.start_seconds:
+            raise ValueError("Lesson duration must match its segment's time range.")
         if any(r.end > self.duration_seconds for r in self.watched_ranges):
             raise ValueError("Watched ranges must fit inside the video.")
         if self.thumbnail and not self.thumbnail.startswith(("https://i.ytimg.com/", "https://img.youtube.com/")):

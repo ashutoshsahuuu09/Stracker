@@ -1,0 +1,12 @@
+.split-form>p{font-size:12px;line-height:1.8;color:var(--muted);margin:14px 0;overflow-wrap:anywhere}
+.split-form>p strong{color:var(--text);font-weight:600}
+.split-form h3{font-size:13px;font-weight:600;margin-top:20px}
+.split-form textarea{resize:vertical}
+.split-preview{padding:0;list-style:none;max-height:270px;overflow-y:auto;margin:12px 0;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.split-preview li{padding:12px;border-bottom:1px solid var(--line)}
+.split-preview li:last-child{border-bottom:0}
+.split-preview label{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:10px;color:var(--green);margin-bottom:7px}
+.split-preview label span{color:var(--muted)}
+.lesson-split-button{margin-top:10px;min-height:30px;text-align:left;line-height:1.5}
+.lesson-info .lesson-segment{color:var(--green);line-height:1.6;margin:6px 0}
+.lesson-info .long-video-hint{line-height:1.7;margin:8px 0 0;color:var(--green)}
