@@ -56,6 +56,82 @@ test('filters and search show honest empty states', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Python for curious minds' })).toBeVisible()
 })
 
+test('OpenAI topic quizzes generate ten questions, grade, save, and keep existing work on generation errors', async ({ page }) => {
+  const base = demoCourses()[0]
+  let course = { ...base, is_demo: false, title: 'DBMS', videos: [{ ...base.videos[0], title: 'Normalization' }] }
+  const quiz = {
+    id: 'ai-normalization', source: 'openai', kind: 'choice', topic: 'Database normalization',
+    course_title: 'DBMS', lesson_title: 'Normalization', topic_notes: 'Functional dependencies, 1NF, 2NF, 3NF', model: 'test-model', generated_at: '2027-01-01T00:00:00Z',
+    questions: Array.from({ length: 10 }, (_, i) => ({ prompt: `Database normalization question ${i + 1}?`, options: ['Correct example', 'Incorrect example', 'Unrelated example', 'Incomplete example'], correct: 0, explanation: 'The correct example satisfies the normalization rule.' })),
+  }
+  let fail = false
+  let calls = 0
+  let release: () => void = () => {}
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'user-1', name: 'Alex', email: 'alex@example.com' } }))
+  await page.route('**/api/courses', route => route.fulfill({ json: [course] }))
+  await page.route('**/api/courses/demo-web', async route => {
+    course = { ...course, ...route.request().postDataJSON(), revision: course.revision + 1 }
+    await route.fulfill({ json: course })
+  })
+  await page.route('**/api/quizzes/generate', async route => {
+    calls++
+    expect(route.request().postDataJSON()).toEqual({ course_title: 'DBMS', lesson_title: 'Normalization', topic_notes: quiz.topic_notes })
+    if (fail) return route.fulfill({ status: 502, json: { detail: 'OpenAI could not generate a quiz. Please try again later.' } })
+    await pending
+    await route.fulfill({ json: quiz })
+  })
+  await page.reload()
+  await page.getByRole('heading', { name: 'DBMS', exact: true }).click()
+  const lesson = page.locator('.lesson-quiz')
+  await expect(lesson.locator('summary')).toContainText('10 questions')
+  await lesson.locator('summary').click()
+  await expect(lesson.locator('fieldset')).toHaveCount(0)
+  await lesson.getByLabel('Topic focus or lesson notes (optional)').fill(quiz.topic_notes)
+  await lesson.getByRole('button', { name: 'Generate 10 questions', exact: true }).click()
+  await expect(lesson.getByRole('status')).toContainText('Creating 10 topic questions')
+  await expect(page.getByLabel('Course title', { exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Save course', exact: true }).first()).toBeDisabled()
+  release()
+  await expect(lesson.locator('fieldset')).toHaveCount(10)
+  await expect(lesson.getByRole('button', { name: 'Check answers' })).toBeDisabled()
+  for (const field of await lesson.locator('fieldset').all()) await field.getByRole('radio').first().check()
+  await lesson.getByRole('button', { name: 'Check answers' }).click()
+  await expect(lesson.getByRole('status')).toContainText('10 / 10 correct')
+  await expect(lesson.locator('.quiz-explanation')).toHaveCount(10)
+  await page.getByRole('button', { name: 'Save course', exact: true }).first().click()
+  await page.reload()
+  await page.getByRole('heading', { name: 'DBMS', exact: true }).click()
+  await expect(lesson.locator('summary')).toContainText('10/10')
+  await lesson.locator('summary').click()
+  await expect(lesson.locator('fieldset')).toHaveCount(10)
+  expect(calls).toBe(1)
+  await lesson.getByRole('button', { name: 'Generate a new 10-question quiz' }).click()
+  await lesson.getByRole('button', { name: 'Keep current quiz' }).click()
+  expect(calls).toBe(1)
+  fail = true
+  await lesson.getByRole('button', { name: 'Generate a new 10-question quiz' }).click()
+  await lesson.getByRole('button', { name: 'Replace with 10 questions' }).click()
+  await expect(lesson.getByRole('alert')).toContainText('OpenAI could not generate')
+  await expect(lesson.getByRole('status')).toContainText('10 / 10 correct')
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.screenshot({ path: '.runtime/studytrack-ai-quiz-mobile.png', fullPage: true, animations: 'disabled' })
+  await lesson.getByRole('button', { name: 'Keep current quiz' }).click()
+  await lesson.getByRole('button', { name: 'Try again' }).click()
+  await expect(lesson.getByRole('radio').first()).toBeFocused()
+  await expect(lesson.locator('input:checked')).toHaveCount(0)
+})
+
+test('new demo quizzes explain sign-in rather than presenting fixed questions as AI-generated', async ({ page }) => {
+  await page.getByRole('heading', { name: 'The modern web developer', exact: true }).click()
+  const lesson = page.locator('.lesson-quiz').first()
+  await lesson.locator('summary').click()
+  await expect(lesson).toContainText('Sign in to generate an AI quiz')
+  await expect(lesson.getByRole('button', { name: 'Generate 10 questions' })).toBeDisabled()
+  await expect(lesson.locator('fieldset')).toHaveCount(0)
+})
+
 test('delete course confirms, cancels, and persists in demo grid and mobile list views', async ({ page }) => {
   const courses = demoCourses()
   await page.getByRole('heading', { name: courses[0].title, exact: true }).click()
@@ -445,7 +521,11 @@ test('manual lesson completion updates percentages, survives saves, and drives c
   await expect(page.locator('.course-card .progress-label')).toContainText('95%')
 })
 
-test('lesson quizzes grade, save with their video after reordering, and allow retry', async ({ page }) => {
+test('saved legacy quizzes still grade and persist after reordering', async ({ page }) => {
+  const courses = demoCourses()
+  courses[0].videos[0].quiz_attempt = { quiz_id: 'topic-v1-web', answers: Array(6).fill(null), submitted: false }
+  await page.evaluate(courses => localStorage.setItem('studytrack.demo.courses.v1', JSON.stringify(courses)), courses)
+  await page.reload()
   await page.getByRole('heading', { name: 'The modern web developer' }).click()
   await expect(page.locator('.lesson-quiz')).toHaveCount(6)
   const lesson = page.locator('.lesson-item').filter({ has: page.getByRole('heading', { name: 'Welcome to the web', exact: true }) })
@@ -479,7 +559,11 @@ test('lesson quizzes grade, save with their video after reordering, and allow re
   await expect(lesson.getByRole('radio').first()).toBeFocused()
 })
 
-test('unmatched topics offer a persistent written self-check on mobile', async ({ page }) => {
+test('saved written self-checks remain available on mobile', async ({ page }) => {
+  const courses = demoCourses()
+  courses[1].videos[0].quiz_attempt = { quiz_id: 'recall-v1', answers: Array(6).fill(null), submitted: false }
+  await page.evaluate(courses => localStorage.setItem('studytrack.demo.courses.v1', JSON.stringify(courses)), courses)
+  await page.reload()
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByRole('heading', { name: 'UI design, from the ground up' }).click()
   const lesson = page.locator('.lesson-item').first()
@@ -487,9 +571,9 @@ test('unmatched topics offer a persistent written self-check on mobile', async (
   await expect(page.getByRole('progressbar', { name: 'Course completion' })).toHaveAttribute('aria-valuenow', '8')
   await lesson.locator('summary').click()
   await expect(lesson).toContainText('not automatically graded')
-  await expect(lesson.locator('textarea')).toHaveCount(6)
+  await expect(lesson.locator('.quiz-written-answer')).toHaveCount(6)
   await expect(lesson.getByRole('button', { name: 'Review my answers' })).toBeDisabled()
-  for (let i = 0; i < 6; i++) await lesson.locator('textarea').nth(i).fill(`My explanation for question ${i + 1}`)
+  for (let i = 0; i < 6; i++) await lesson.locator('.quiz-written-answer').nth(i).fill(`My explanation for question ${i + 1}`)
   await lesson.getByRole('button', { name: 'Review my answers' }).click()
   await expect(lesson.getByRole('status')).toContainText('Ready for self-review')
   await expect(lesson.locator('.quiz-explanation')).toHaveCount(6)
@@ -500,7 +584,7 @@ test('unmatched topics offer a persistent written self-check on mobile', async (
   await page.getByRole('heading', { name: 'UI design, from the ground up' }).click()
   await expect(lesson.locator('summary')).toContainText('Reviewed')
   await lesson.locator('summary').click()
-  await expect(lesson.locator('textarea').first()).toHaveValue('My explanation for question 1')
+  await expect(lesson.locator('.quiz-written-answer').first()).toHaveValue('My explanation for question 1')
   await expect(lesson.getByRole('checkbox')).toBeChecked()
 })
 
@@ -564,7 +648,7 @@ test('authenticated import reports skipped videos and saves the organized course
   await page.route('**/api/imports/youtube', route => route.fulfill({ json: {
     title: 'A live course fixture', source_urls: ['https://youtu.be/abcdefghijk'],
     warnings: [{ video_id: 'unavailable', title: 'Private lesson', reason: 'Private, deleted, or otherwise unavailable on YouTube.' }],
-    videos: [{ id: 'lesson-1', youtube_id: 'abcdefghijk', title: 'Git basics', channel: 'Example teacher', thumbnail: '', duration_seconds: 600, order: 0, module_id: null, progress: 0, actual_seconds: 0, watched_ranges: [], notes: '', challenges: '' }],
+    videos: [{ id: 'lesson-1', youtube_id: 'abcdefghijk', title: 'Git basics', quiz_attempt: { quiz_id: 'topic-v1-git', answers: Array(6).fill(null), submitted: false }, channel: 'Example teacher', thumbnail: '', duration_seconds: 600, order: 0, module_id: null, progress: 0, actual_seconds: 0, watched_ranges: [], notes: '', challenges: '' }],
   } }))
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.getByLabel('Email address').fill(account.email)

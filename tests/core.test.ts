@@ -6,6 +6,27 @@ import { emptyGoalDraft, estimateGoal, goalFromDraft, goalToDraft } from '../src
 import { answersForQuiz, quizComplete, quizForTitle, quizScore, topics } from '../src/quiz.ts'
 import { completionCertificate, csvCell, lessonQuizResult, nextLesson, rewardBadges, studySheetCsv, workspaceStats } from '../src/workspace.ts'
 import { planParts, splitLesson, videoUrl } from '../src/segments.ts'
+import type { GeneratedQuiz } from '../src/types.ts'
+
+test('saved AI quizzes score all ten questions and remain attached to the first split part', () => {
+  const course = demoCourses()[0]
+  const generated: GeneratedQuiz = {
+    id: 'ai-test', source: 'openai', kind: 'choice', topic: 'Lesson topic', course_title: course.title,
+    lesson_title: course.videos[0].title, topic_notes: '', model: 'test-model', generated_at: '2027-01-01T00:00:00Z',
+    questions: Array.from({ length: 10 }, (_, index) => ({ prompt: `Question ${index + 1}`, options: ['A', 'B', 'C', 'D'], correct: index % 4, explanation: 'Explanation' })),
+  }
+  course.videos[0].generated_quiz = generated
+  course.videos[0].quiz_attempt = { quiz_id: generated.id, answers: generated.questions.map(question => question.correct), submitted: true }
+  assert.deepEqual(lessonQuizResult(course.videos[0]), { score: 10, total: 10 })
+  assert.equal(workspaceStats(course.videos.length ? [course] : []).perfectQuizzes, 1)
+  const split = splitLesson(course, course.videos[0].id, planParts(course.videos[0], { minutes: 6 }))
+  assert.deepEqual(split.videos[0].generated_quiz, generated)
+  assert.equal(split.videos[1].generated_quiz, null)
+  assert.equal(split.videos[1].quiz_attempt, null)
+  assert.equal(workspaceStats([split]).perfectQuizzes, 1)
+  split.videos[0].quiz_attempt!.quiz_id = 'ai-different'
+  assert.equal(lessonQuizResult(split.videos[0]), null)
+})
 
 test('long video splitting preserves total duration, progress, notes, and source timestamps', () => {
   const course = demoCourses()[0]

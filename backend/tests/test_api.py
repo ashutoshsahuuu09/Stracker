@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.main import COOKIE_NAME, create_app
-from app.models import utcnow
+from app.models import AIQuiz, utcnow
 
 
 @pytest.fixture
@@ -29,6 +29,56 @@ def course_payload():
         {"id": "lesson-2", "youtube_id": "lmnopqrstuv", "title": "Lesson two", "thumbnail": "",
          "duration_seconds": 300, "order": 5, "module_id": "module-1"},
     ], "modules": [{"id": "module-1", "title": "Foundations"}]}
+
+
+def ai_quiz():
+    return AIQuiz(id="ai-test", topic="Normalization", course_title="DBMS", lesson_title="Normalization",
+                  topic_notes="1NF, 2NF, 3NF", model="test-model", generated_at=utcnow(), questions=[
+                      {"prompt": f"Question {index + 1}", "options": ["A", "B", "C", "D"], "correct": 0, "explanation": "A is correct."}
+                      for index in range(10)
+                  ])
+
+
+def test_ai_quiz_requires_auth_valid_context_and_limits_requests(client, monkeypatch):
+    payload = {"course_title": "DBMS", "lesson_title": "Normalization", "topic_notes": "1NF, 2NF, 3NF"}
+    assert client.post("/api/quizzes/generate", json=payload).status_code == 401
+    register(client)
+    calls = []
+    def generate(body):
+        calls.append(body)
+        return ai_quiz()
+    monkeypatch.setattr(client.app.state.ai_quiz, "generate", generate)
+    assert client.post("/api/quizzes/generate", json={**payload, "topic_notes": "x" * 12001}).status_code == 422
+    for _ in range(20):
+        response = client.post("/api/quizzes/generate", json=payload)
+        assert response.status_code == 200
+        assert len(response.json()["questions"]) == 10
+    assert calls[0].model_dump() == payload
+    assert client.post("/api/quizzes/generate", json=payload).status_code == 429
+    assert len(calls) == 20
+
+
+def test_ai_questions_and_ten_answers_persist_with_the_lesson(client):
+    register(client)
+    payload = course_payload()
+    payload["videos"][0]["generated_quiz"] = ai_quiz().model_dump(mode="json")
+    payload["videos"][0]["quiz_attempt"] = {"quiz_id": "ai-test", "answers": [0] * 10, "submitted": True}
+    response = client.post("/api/courses", json=payload)
+    assert response.status_code == 201, response.text
+    course = response.json()
+    course["videos"].reverse()
+    response = client.put(f"/api/courses/{course['id']}", json=course)
+    assert response.status_code == 200
+    saved = client.get(f"/api/courses/{course['id']}").json()
+    assert saved["videos"][1]["generated_quiz"]["questions"] == payload["videos"][0]["generated_quiz"]["questions"]
+    assert saved["videos"][1]["quiz_attempt"]["answers"] == [0] * 10
+    saved["videos"][1]["quiz_attempt"]["answers"] = [0] * 6
+    assert client.put(f"/api/courses/{course['id']}", json=saved).status_code == 422
+    saved["videos"][1]["quiz_attempt"]["answers"] = [4] * 10
+    assert client.put(f"/api/courses/{course['id']}", json=saved).status_code == 422
+    saved["videos"][1]["quiz_attempt"]["answers"] = [0] * 10
+    saved["videos"][1]["quiz_attempt"]["quiz_id"] = "ai-other"
+    assert client.put(f"/api/courses/{course['id']}", json=saved).status_code == 422
 
 
 def test_course_delete_requires_owner_and_current_revision(client):

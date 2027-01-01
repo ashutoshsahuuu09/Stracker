@@ -13,7 +13,7 @@ Available now:
 - Course titles/descriptions, lesson reordering, removal with undo, editable modules, and module assignment.
 - Split long videos into study lessons using a chosen length or custom timestamps. Preview and name each part, then use **Save course**. Parts link to their start time in the original video and show the end time to stop at; they have separate completion and notes. Total duration and existing completion carry over, with existing notes, challenges, and quiz answers kept on the first part. Undo reverses the split before saving. Save the split before dividing its parts again or removing individual parts.
 - Manual lesson completion checkboxes with crossed-out completed titles, a live duration-weighted course percentage, and completed-lesson counts. Use **Save course** to persist completion. Unchecking reverses completion without changing measured watch time, notes, or quiz answers. Course cards and status filters reflect saved progress.
-- Six-question practice below each video: title-matched topic quizzes with scores, explanations, and retries; unmatched topics use an explicitly ungraded written self-check. Questions are original topic practice, not transcript-derived. Answers and submitted results persist with **Save course** in both local and account workspaces.
+- OpenAI topic quizzes below each video: generate exactly 10 multiple-choice questions with four options, answer explanations, scoring, and retries. Course and lesson titles plus optional topic notes guide generation; videos are not watched or transcribed. Questions and answers persist with **Save course**. Previously saved six-question quizzes and written self-checks remain available until replaced.
 - Keyboard reordering (focus a lesson and press Alt + Up/Down), accessible form labels, focus-contained dialogs, loading skeletons, and unsaved-change protection.
 - Responsive light/dark interface and reduced-motion support.
 - Account registration/login using Argon2 password hashes and JWTs in HttpOnly cookies; revocable sessions; per-account MongoDB course storage; origin checks; import/auth throttling.
@@ -42,6 +42,14 @@ All four workspace screens are enabled. Progress is self-reported through manual
 - **Certificates:** completed courses can download a printable HTML certificate. Open the file and use the browser print dialog to save as PDF. These are personal records of self-reported completion, not accredited qualifications. Sample-course certificates are labeled accordingly.
 
 Local workspaces persist in browser storage. Signed-in workspaces save to the account API. The study-sheet endpoint edits only notes, challenges, and optional manual completion, preserving video metadata, quiz attempts, and measured watch history. All updates use the course revision to reject stale account edits.
+
+## Enable AI quizzes
+
+Add `OPENAI_API_KEY` to `backend/.env` and restart FastAPI. Keep this key on the server; never use a `VITE_` variable. `OPENAI_QUIZ_MODEL` defaults to `gpt-6.1-terra` and can be set to another available model supporting the Responses API and structured outputs. OpenAI API access and billing are separate from the ChatGPT subscription; see the [OpenAI quickstart](https://developers.openai.com/api/docs/quickstart).
+
+Sign in, open a course, expand a lesson's **AI topic quiz**, and choose **Generate 10 questions**. Add optional topic notes for precise coverage, especially for split videos or vague titles. Only the course title, lesson title, and entered topic notes are sent to OpenAI. Use **Save course** to keep the questions and answers. Reopening saved questions makes no generation request. Generating replacement questions asks before clearing an existing attempt; errors keep the current quiz.
+
+The backend uses the [Responses API with strict structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs), disables response storage, validates exactly 10 distinct questions and four distinct choices per question, and limits generation to 20 requests per signed-in user per five minutes. Incomplete outputs, refusals, timeouts, missing configuration, and provider errors return actionable errors. AI explanations should still be checked against study material. Tests use mocked provider responses; they do not make paid API calls.
 
 ## Prerequisites
 
