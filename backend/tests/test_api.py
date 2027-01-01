@@ -31,6 +31,31 @@ def course_payload():
     ], "modules": [{"id": "module-1", "title": "Foundations"}]}
 
 
+def test_course_delete_requires_owner_and_current_revision(client):
+    register(client)
+    course = client.post("/api/courses", json=course_payload()).json()
+    other = client.post("/api/courses", json=course_payload()).json()
+    url = f"/api/courses/{course['id']}"
+    assert client.delete(url).status_code == 422
+    assert client.delete(f"{url}?revision=0").status_code == 422
+    assert client.delete(f"{url}?revision=2").status_code == 409
+    assert client.get(url).status_code == 200
+    client.post("/api/auth/logout")
+    assert client.delete(f"{url}?revision=1").status_code == 401
+    register(client, "other@example.com")
+    assert client.delete(f"{url}?revision=1").status_code == 404
+    client.post("/api/auth/logout")
+    client.post("/api/auth/login", json={"email": "learner@example.com", "password": "a-strong-test-password"})
+    assert client.get(url).status_code == 200
+    result = client.delete(f"{url}?revision=1")
+    assert result.status_code == 204
+    assert result.content == b""
+    assert client.get(url).status_code == 404
+    assert client.delete(f"{url}?revision=1").status_code == 404
+    assert [item["id"] for item in client.get("/api/courses").json()] == [other["id"]]
+    assert client.put(url, json=course).status_code == 404
+
+
 def split_payload(course):
     from copy import deepcopy
     body = deepcopy(course)

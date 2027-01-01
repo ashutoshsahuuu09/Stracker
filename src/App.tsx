@@ -41,6 +41,9 @@ export default function App() {
   const [discardVersion, setDiscardVersion] = useState(0)
   const [selectedCourseId, setSelectedCourseId] = useState('')
   const [pendingNavigation, setPendingNavigation] = useState<{ page: Page; courseId: string } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Course | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const [isNew, setIsNew] = useState(false)
   const [focusedVideoId, setFocusedVideoId] = useState<string | undefined>()
   const workspaceSaveLock = useRef(false)
@@ -130,6 +133,22 @@ export default function App() {
     catch (error) { setLoadError((error as Error).message) }
     finally { setLoading(false) }
   }
+  async function deleteCourse() {
+    if (!deleteTarget || workspaceSaveLock.current) return
+    workspaceSaveLock.current = true
+    setDeleting(true); setDeleteError('')
+    try {
+      if (user) await api(`/courses/${deleteTarget.id}?revision=${deleteTarget.revision}`, { method: 'DELETE' })
+      const next = courses.filter(course => course.id !== deleteTarget.id)
+      if (!user) saveDemo(next)
+      setCourses(next)
+      if (selectedCourse?.id === deleteTarget.id) setSelectedCourseId(next[0]?.id || '')
+      if (draft?.id === deleteTarget.id) setDraft(null)
+      setDeleteTarget(null)
+      notify('Course deleted.')
+    } catch (error) { setDeleteError((error as Error).message) }
+    finally { workspaceSaveLock.current = false; setDeleting(false) }
+  }
   async function authenticated(account: User) {
     setUser(account); setCourses([]); setLoading(true); setAuthOpen(false); setPage('courses'); setLoadError('')
     try { setCourses(await api<Course[]>('/courses')) } catch (error) { setLoadError((error as Error).message) }
@@ -165,7 +184,7 @@ export default function App() {
           <div className="course-workspace-title"><BookOpen size={21}/><div><strong>{page === 'editor' ? draft?.title : selectedCourse.title}</strong><small>{courseProgress(selectedCourse)}% complete</small></div></div>
           {page !== 'editor' && <button className="button secondary" onClick={() => navigate('editor')}><Layers3 size={16}/>Organize course</button>}
         </section>}
-        {page === 'courses' && <Courses courses={courses} loading={loading} loadError={loadError} user={user} onImport={() => navigate('import')} onOpen={course => openCourse(course)} onRetry={async () => { setLoading(true); setLoadError(''); try { setCourses(await api<Course[]>('/courses')) } catch (error) { setLoadError((error as Error).message) } finally { setLoading(false) } }} />}
+        {page === 'courses' && <Courses courses={courses} loading={loading} loadError={loadError} user={user} onImport={() => navigate('import')} onOpen={course => openCourse(course)} onDelete={course => { setDeleteTarget(course); setDeleteError('') }} onRetry={async () => { setLoading(true); setLoadError(''); try { setCourses(await api<Course[]>('/courses')) } catch (error) { setLoadError((error as Error).message) } finally { setLoading(false) } }} />}
         {page === 'import' && <ImportCourse user={user} onImported={imported} onLogin={() => setAuthOpen(true)} onBack={() => navigate('courses')}/>}
         {page === 'editor' && draft && <CourseEditor course={draft} warnings={warnings} onChange={course => { setDraft(course); setDirty(true) }} onSave={saveCourse} onBack={() => navigate('courses')} focusedVideoId={focusedVideoId} />}
         {workspacePages.some(item => item.id === page) && (loading ? <p className="workspace-loading" role="status">Loading your workspace?</p> : loadError ? <div className="empty-state"><h2>We couldn?t load your workspace</h2><p role="alert">{loadError}</p><button className="button secondary" onClick={() => void reloadCourses()}>Try again</button></div> : <>
@@ -180,11 +199,17 @@ export default function App() {
     </div>
     <AnimatePresence>{toast && <motion.div role="status" className="toast" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}><span>{toast}</span><button className="icon-button" onClick={() => setToast('')} aria-label="Dismiss notification"><X size={16}/></button></motion.div>}</AnimatePresence>
     {authOpen && <AuthModal onClose={() => setAuthOpen(false)} onSuccess={authenticated}/>}
+    {deleteTarget && <Dialog title="Delete this course?" dismissDisabled={deleting} onClose={() => { if (!deleting) setDeleteTarget(null) }}>
+      <p className="delete-course-name">{deleteTarget.title}</p>
+      <p>This permanently removes the course, its lessons, notes, quiz results, and progress from {user ? 'your account' : 'this browser'}. This cannot be undone.</p>
+      {deleteError && <p className="error-message" role="alert">{deleteError}</p>}
+      <div className="dialog-actions"><button className="button secondary" disabled={deleting} onClick={() => setDeleteTarget(null)}>Cancel</button><button className="button danger" disabled={deleting} onClick={() => void deleteCourse()}>{deleting ? <LoaderCircle size={16} className="spin"/> : <Trash2 size={16}/>} {deleting ? 'Deleting…' : 'Delete course'}</button></div>
+    </Dialog>}
     {pendingNavigation && <Dialog title="Keep your changes?" onClose={() => setPendingNavigation(null)}><p>You have unsaved changes. Stay here to save them, or leave and discard this draft.</p><div className="dialog-actions"><button className="button secondary" onClick={() => { setDirty(false); setDiscardVersion(version => version + 1); finishNavigation(pendingNavigation.page, pendingNavigation.courseId); setPendingNavigation(null) }}>Discard changes</button><button className="button primary" autoFocus onClick={() => setPendingNavigation(null)}>Keep editing</button></div></Dialog>}
   </div>
 }
 
-function Courses({ courses, loading, loadError, user, onImport, onOpen, onRetry }: { courses: Course[]; loading: boolean; loadError: string; user: User | null; onImport: () => void; onOpen: (course: Course) => void; onRetry: () => void }) {
+function Courses({ courses, loading, loadError, user, onImport, onOpen, onDelete, onRetry }: { courses: Course[]; loading: boolean; loadError: string; user: User | null; onImport: () => void; onOpen: (course: Course) => void; onDelete: (course: Course) => void; onRetry: () => void }) {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('All courses')
   const [view, setView] = useState<'grid' | 'list'>('grid')
@@ -200,10 +225,10 @@ function Courses({ courses, loading, loadError, user, onImport, onOpen, onRetry 
       <div className="filter-row"><div className="filter-tabs">{['All courses', 'Not started', 'In progress', 'Completed'].map(label => <button key={label} className={filter === label ? 'selected' : ''} onClick={() => setFilter(label)}>{label}{label === 'All courses' && <span>{courses.length}</span>}</button>)}</div><label className="search-box"><Search size={16}/><input placeholder="Find your next lesson…" aria-label="Search courses" value={search} onChange={e => setSearch(e.target.value)}/>{search && <button aria-label="Clear search" onClick={() => setSearch('')}><X size={14}/></button>}</label></div>
       {!user && <div className="demo-notice"><span className="demo-pill">DEMO</span> A little inspiration to get you started. Sample courses are saved in this browser.</div>}
       {loadError ? <div className="empty-state"><FolderOpen size={32}/><h3>We couldn’t load your courses</h3><p>{loadError}</p><button className="button secondary" onClick={onRetry}>Try again</button></div> : loading ? <div className="course-grid">{[1, 2, 3].map(i => <div key={i} className="skeleton-card"><div/><span/><span/><span/></div>)}</div> : <div className={view === 'grid' ? 'course-grid' : 'course-list'}>
-        {filtered.map((course, index) => <motion.button className="course-card" key={course.id} onClick={() => onOpen(course)} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04, duration: 0.24 }}>
-          {course.is_demo ? <CourseArt palette={course.palette}/> : <div className={`course-art real-thumbnail ${course.palette}`}><img src={course.videos[0]?.thumbnail} alt=""/><span className="art-tag"><Youtube size={13}/> YOUTUBE COURSE</span></div>}
-          <div className="course-card-body"><div className="course-meta"><span><Layers3 size={13}/>{course.modules.length ? `${course.modules.length} modules` : 'Ready to organize'}</span><span className="course-status">{courseProgress(course) === 100 ? 'Completed' : courseProgress(course) > 0 ? 'In progress' : 'Not started'}</span></div><h3>{course.title}</h3><p>{course.description || 'Your next learning adventure, one video at a time.'}</p><div className="course-details"><span><Youtube size={14}/>{course.videos.length} lessons</span><i/><span><Clock3 size={14}/>{duration(course.videos.reduce((s, v) => s + v.duration_seconds, 0))}</span></div><div className="progress-label"><span>{course.videos.filter(video => video.progress === 100).length} of {course.videos.length} lessons completed</span><strong>{courseProgress(course)}%</strong></div><div className="progress-track"><div style={{ width: `${courseProgress(course)}%` }}/></div><div className="course-card-footer"><span>Organize course</span><ArrowRight size={17}/></div></div>
-        </motion.button>)}
+        {filtered.map((course, index) => <motion.article className="course-card" key={course.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.04, duration: 0.24 }}>
+          <button className="course-art-button" aria-label={`Open course: ${course.title}`} onClick={() => onOpen(course)}>{course.is_demo ? <CourseArt palette={course.palette}/> : <div className={`course-art real-thumbnail ${course.palette}`}><img src={course.videos[0]?.thumbnail} alt=""/><span className="art-tag"><Youtube size={13}/> YOUTUBE COURSE</span></div>}</button>
+          <div className="course-card-body"><div className="course-meta"><span><Layers3 size={13}/>{course.modules.length ? `${course.modules.length} modules` : 'Ready to organize'}</span><span className="course-status">{courseProgress(course) === 100 ? 'Completed' : courseProgress(course) > 0 ? 'In progress' : 'Not started'}</span></div><h3><button className="course-title-button" onClick={() => onOpen(course)}>{course.title}</button></h3><p>{course.description || 'Your next learning adventure, one video at a time.'}</p><div className="course-details"><span><Youtube size={14}/>{course.videos.length} lessons</span><i/><span><Clock3 size={14}/>{duration(course.videos.reduce((s, v) => s + v.duration_seconds, 0))}</span><i/><button className="course-delete" aria-label={`Delete course: ${course.title}`} onClick={() => onDelete(course)}><Trash2 size={14}/><span>Delete</span></button></div><div className="progress-label"><span>{course.videos.filter(video => video.progress === 100).length} of {course.videos.length} lessons completed</span><strong>{courseProgress(course)}%</strong></div><div className="progress-track"><div style={{ width: `${courseProgress(course)}%` }}/></div><button className="course-card-footer" onClick={() => onOpen(course)}><span>Organize course</span><ArrowRight size={17}/></button></div>
+        </motion.article>)}
       </div>}
       {!loading && !loadError && filtered.length === 0 && <div className="empty-state"><FolderOpen size={36}/><h3>{search || filter !== 'All courses' ? 'A little quiet in here' : 'Your first chapter is waiting'}</h3><p>{search || filter !== 'All courses' ? 'Try another search or filter to find your course.' : 'Bring a YouTube playlist and give your curiosity a home.'}</p><button className="button secondary" onClick={search || filter !== 'All courses' ? () => { setSearch(''); setFilter('All courses') } : onImport}>{search || filter !== 'All courses' ? 'Clear filters' : 'Import your first course'}<ArrowRight size={16}/></button></div>}
     </section><div className="bottom-note"><Sparkles size={16}/><p>You don’t have to learn it all today. <strong>Just take the next step.</strong></p></div>
@@ -269,16 +294,17 @@ function CourseEditor({ course, warnings, onChange, onSave, onBack, focusedVideo
   </div>
 }
 
-function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function Dialog({ title, onClose, children, dismissDisabled = false }: { title: string; onClose: () => void; children: React.ReactNode; dismissDisabled?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
-    ref.current?.querySelector<HTMLElement>('input, select, textarea, button')?.focus()
+    const firstControl = ref.current?.querySelector<HTMLElement>('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled)')
+    ;(firstControl || ref.current)?.focus()
     const keydown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()
       if (event.key === 'Tab') {
         const items = ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')
-        if (!items?.length) return
+        if (!items?.length) { event.preventDefault(); ref.current?.focus(); return }
         const first = items[0], last = items[items.length - 1]
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
@@ -289,7 +315,7 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
     document.body.style.overflow = 'hidden'
     return () => { document.removeEventListener('keydown', keydown); document.body.style.overflow = previousOverflow; previous?.focus() }
   }, [onClose])
-  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}><div ref={ref} className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button className="icon-button dialog-close" aria-label="Close dialog" onClick={onClose}><X size={19}/></button><h2 id="dialog-title">{title}</h2>{children}</div></div>
+  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}><div ref={ref} className="dialog" tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="dialog-title"><button className="icon-button dialog-close" aria-label="Close dialog" disabled={dismissDisabled} onClick={onClose}><X size={19}/></button><h2 id="dialog-title">{title}</h2>{children}</div></div>
 }
 
 function AuthModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: (user: User) => Promise<void> }) {

@@ -57,6 +57,79 @@ test('filters and search show honest empty states', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Python for curious minds' })).toBeVisible()
 })
 
+test('delete course confirms, cancels, and persists in demo grid and mobile list views', async ({ page }) => {
+  const courses = demoCourses()
+  await page.getByRole('heading', { name: courses[0].title, exact: true }).click()
+  await page.getByRole('button', { name: 'Back to my courses', exact: true }).click()
+  const remove = page.locator('.course-details').getByRole('button', { name: `Delete course: ${courses[0].title}`, exact: true })
+  await remove.click()
+  const dialog = page.getByRole('dialog', { name: 'Delete this course?' })
+  await expect(dialog).toContainText(courses[0].title)
+  await expect(page.getByLabel('Course title', { exact: true })).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.locator('.course-card')).toHaveCount(3)
+  await remove.click()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await remove.click()
+  await dialog.getByRole('button', { name: 'Delete course', exact: true }).click()
+  await expect(page.locator('.course-card')).toHaveCount(2)
+  await expect(page.getByRole('button', { name: 'My courses 2', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await expect(page.locator('.dashboard-course')).toContainText(courses[1].title)
+  await page.reload()
+  await expect(page.locator('.course-card')).toHaveCount(2)
+  await expect(page.getByRole('heading', { name: courses[0].title, exact: true })).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'List view', exact: true }).click()
+  for (const course of courses.slice(1)) {
+    await page.getByRole('button', { name: `Delete course: ${course.title}`, exact: true }).click()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await dialog.getByRole('button', { name: 'Delete course', exact: true }).click()
+  }
+  await expect(page.getByRole('heading', { name: 'Your first chapter is waiting' })).toBeVisible()
+  await page.reload()
+  await expect(page.locator('.course-card')).toHaveCount(0)
+})
+
+test('account delete retains courses on failure and prevents duplicate requests while saving', async ({ page }) => {
+  let courses = demoCourses().map(course => ({ ...course, is_demo: false }))
+  let fail = true
+  let requests = 0
+  let release: () => void = () => {}
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'user-1', name: 'Alex', email: 'alex@example.com' } }))
+  await page.route('**/api/courses', route => route.fulfill({ json: courses }))
+  await page.route('**/api/courses/demo-web?revision=1', async route => {
+    expect(route.request().method()).toBe('DELETE')
+    requests++
+    if (fail) return route.fulfill({ status: 503, json: { detail: 'Could not delete course. Try again.' } })
+    await pending
+    courses = courses.filter(course => course.id !== 'demo-web')
+    await route.fulfill({ status: 204 })
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Delete course: The modern web developer', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('button', { name: 'Delete course', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('Could not delete course. Try again.')
+  await expect(page.locator('.course-card')).toHaveCount(3)
+  fail = false
+  await dialog.getByRole('button', { name: 'Delete course', exact: true }).click()
+  await expect(dialog.getByRole('button', { name: 'Deleting…', exact: true })).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled()
+  await page.keyboard.press('Tab')
+  await expect(dialog).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeVisible()
+  release()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('.course-card')).toHaveCount(2)
+  expect(requests).toBe(2)
+  await page.reload()
+  await expect(page.locator('.course-card')).toHaveCount(2)
+})
+
 test('long video splits preview custom lessons, undo, and persist timestamped account lessons', async ({ page }) => {
   const account = { id: 'user-1', name: 'Alex', email: 'alex@example.com' }
   const template = demoCourses()[0]

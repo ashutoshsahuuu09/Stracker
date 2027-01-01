@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import httpx
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pwdlib import PasswordHash
@@ -176,6 +176,16 @@ def create_app(settings: Settings | None = None, database=None) -> FastAPI:
             video.watched_ranges = []
         database.courses.insert_one({**course.model_dump(), "owner_id": user["id"]})
         return course
+
+    @app.delete("/api/courses/{course_id}", status_code=204)
+    def delete_course(course_id: str, revision: int = Query(ge=1), user=Depends(current_user), database=Depends(db)):
+        owner_filter = {"id": course_id, "owner_id": user["id"]}
+        result = database.courses.delete_one({**owner_filter, "revision": revision})
+        if not result.deleted_count:
+            if not database.courses.find_one(owner_filter, {"_id": 1}):
+                raise HTTPException(404, "Course not found.")
+            raise HTTPException(409, "This course changed in another tab. Reload it before deleting.")
+        return Response(status_code=204)
 
     @app.put("/api/courses/{course_id}", response_model=Course)
     def update_course(course_id: str, body: CourseInput, user=Depends(current_user), database=Depends(db)):
