@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     allowed_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
     youtube_api_key: str = ""
     max_import_videos: int = Field(default=2000, ge=1, le=5000)
+    openai_api_key: SecretStr = SecretStr("")
+    openai_quiz_model: str = "gpt-6.1-terra"
 
     @field_validator("jwt_secret")
     @classmethod

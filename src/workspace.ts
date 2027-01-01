@@ -1,10 +1,11 @@
 import type { Course, Video } from './types.ts'
 import { courseProgress } from './core.ts'
 import { videoUrl } from './segments.ts'
-import { answersForQuiz, quizComplete, quizForTitle, quizScore } from './quiz.ts'
+import { answersForQuiz, quizComplete, quizForVideo, quizScore } from './quiz.ts'
 
 export function lessonQuizResult(video: Video): { score: number; total: number } | null {
-  const quiz = quizForTitle(video.title)
+  const quiz = quizForVideo(video)
+  if (!quiz) return null
   const attempt = video.quiz_attempt
   const answers = answersForQuiz(quiz, attempt)
   if (!attempt?.submitted || attempt.quiz_id !== quiz.id || !quizComplete(quiz, answers)) return null

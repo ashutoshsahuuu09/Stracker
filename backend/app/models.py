@@ -55,14 +55,59 @@ class WatchedRange(Model):
 
 class QuizAttempt(Model):
     quiz_id: str = Field(min_length=1, max_length=80)
-    answers: list[Annotated[StrictInt, Field(ge=0, le=7)] | Annotated[str, Field(max_length=2000)] | None] = Field(min_length=5, max_length=8)
+    answers: list[Annotated[StrictInt, Field(ge=0, le=7)] | Annotated[str, Field(max_length=2000)] | None] = Field(min_length=5, max_length=10)
     submitted: bool = False
 
     @model_validator(mode="after")
     def completed_answers(self):
+        if len(self.answers) == 9:
+            raise ValueError("Use 10 answers for AI quizzes or 5–8 for a saved legacy quiz.")
         if self.submitted and any(answer is None or isinstance(answer, str) and not answer.strip() for answer in self.answers):
             raise ValueError("Answer every quiz question before submitting.")
         return self
+
+
+class AIQuizQuestion(Model):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    prompt: str = Field(min_length=1, max_length=1500)
+    options: list[Annotated[str, Field(min_length=1, max_length=600)]] = Field(min_length=4, max_length=4)
+    correct: StrictInt = Field(ge=0, le=3)
+    explanation: str = Field(min_length=1, max_length=2000)
+
+    @model_validator(mode="after")
+    def distinct_options(self):
+        if len({option.strip().casefold() for option in self.options}) != 4:
+            raise ValueError("Quiz choices must be distinct.")
+        return self
+
+
+class AIQuizContent(Model):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    topic: str = Field(min_length=1, max_length=200)
+    questions: list[AIQuizQuestion] = Field(min_length=10, max_length=10)
+
+    @model_validator(mode="after")
+    def distinct_questions(self):
+        if len({question.prompt.casefold() for question in self.questions}) != 10:
+            raise ValueError("Generate 10 distinct questions.")
+        return self
+
+
+class AIQuiz(AIQuizContent):
+    id: str = Field(pattern=r"^ai-[a-zA-Z0-9_-]+$", max_length=80)
+    kind: Literal["choice"] = "choice"
+    source: Literal["openai"] = "openai"
+    lesson_title: Title
+    course_title: Title
+    topic_notes: str = Field(default="", max_length=12000)
+    model: str = Field(min_length=1, max_length=100)
+    generated_at: AwareDatetime
+
+
+class GenerateQuizRequest(Model):
+    course_title: Title
+    lesson_title: Title
+    topic_notes: str = Field(default="", max_length=12000)
 
 
 class VideoSegment(Model):
@@ -95,9 +140,15 @@ class Video(Model):
     notes: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=20000)
     challenges: Annotated[str, StringConstraints(strip_whitespace=False)] = Field(default="", max_length=10000)
     quiz_attempt: QuizAttempt | None = None
+    generated_quiz: AIQuiz | None = None
 
     @model_validator(mode="after")
     def validate_ranges(self):
+        if self.quiz_attempt and (self.generated_quiz or self.quiz_attempt.quiz_id.startswith("ai-")):
+            if not self.generated_quiz or self.quiz_attempt.quiz_id != self.generated_quiz.id or len(self.quiz_attempt.answers) != 10:
+                raise ValueError("Answers must match the generated quiz.")
+            if any(answer is not None and (type(answer) is not int or not 0 <= answer <= 3) for answer in self.quiz_attempt.answers):
+                raise ValueError("Choose one of the four options for each AI question.")
         if self.segment and self.duration_seconds != self.segment.end_seconds - self.segment.start_seconds:
             raise ValueError("Lesson duration must match its segment's time range.")
         if any(r.end > self.duration_seconds for r in self.watched_ranges):

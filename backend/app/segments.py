@@ -2,7 +2,7 @@ from collections import defaultdict
 
 from fastapi import HTTPException
 
-from .models import QuizAttempt, Video, VideoSegment, WatchedRange
+from .models import AIQuiz, QuizAttempt, Video, VideoSegment, WatchedRange
 
 
 def reconcile_lessons(previous: list[dict], videos: list[Video]) -> None:
@@ -52,6 +52,7 @@ def reconcile_lessons(previous: list[dict], videos: list[Video]) -> None:
                 "notes": source.get("notes", "") if index == 0 else "",
                 "challenges": source.get("challenges", "") if index == 0 else "",
                 "quiz_attempt": source.get("quiz_attempt") if index == 0 else None,
+                "generated_quiz": source.get("generated_quiz") if index == 0 else None,
             }
             preserve_lesson(part, inherited)
             cursor = segment.end_seconds
@@ -60,6 +61,8 @@ def reconcile_lessons(previous: list[dict], videos: list[Video]) -> None:
 
 
 def preserve_lesson(video: Video, old: dict) -> None:
+    if "generated_quiz" not in video.model_fields_set and old.get("generated_quiz") is not None:
+        video.generated_quiz = AIQuiz.model_validate(old["generated_quiz"])
     if "quiz_attempt" not in video.model_fields_set and old.get("quiz_attempt") is not None:
         video.quiz_attempt = QuizAttempt.model_validate(old["quiz_attempt"])
     for field in ("progress", "actual_seconds", "watched_ranges", "notes", "challenges"):

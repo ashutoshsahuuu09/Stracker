@@ -5,6 +5,18 @@ export interface QuizAttempt {
   answers: (number | string | null)[]
   submitted: boolean
 }
+export interface GeneratedQuiz {
+  id: string
+  topic: string
+  kind: 'choice'
+  source: 'openai'
+  questions: { prompt: string; options: string[]; correct: number; explanation: string }[]
+  lesson_title: string
+  course_title: string
+  topic_notes: string
+  model: string
+  generated_at: string
+}
 export interface Video {
   id: string
   youtube_id: string
@@ -22,6 +34,7 @@ export interface Video {
   notes: string
   challenges: string
   quiz_attempt?: QuizAttempt | null
+  generated_quiz?: GeneratedQuiz | null
 }
 export interface Module { id: string; title: string }
 export interface StudyGoal {

@@ -1,4 +1,4 @@
-import type { QuizAttempt } from './types.ts'
+import type { QuizAttempt, Video } from './types.ts'
 
 // Original topic practice, selected by title; these are not video transcripts.
 type Entry = [prompt: string, answer: string, distractor1: string, distractor2: string, explanation: string]
@@ -194,6 +194,13 @@ export function answersForQuiz(quiz: LessonQuizData, attempt?: QuizAttempt | nul
   return attempt.answers.map((answer, index) => quiz.kind === 'choice'
     ? typeof answer === 'number' && Number.isInteger(answer) && answer >= 0 && answer < quiz.questions[index].options!.length ? answer : null
     : typeof answer === 'string' ? answer.slice(0, 2000) : null)
+}
+
+export function quizForVideo(video: Video): LessonQuizData | null {
+  if (video.generated_quiz) return video.generated_quiz
+  // Keep previously saved attempts usable; all new quizzes come from OpenAI.
+  const legacy = quizForTitle(video.title)
+  return video.quiz_attempt?.quiz_id === legacy.id ? legacy : null
 }
 
 export function quizComplete(quiz: LessonQuizData, answers: (number | string | null)[]): boolean {

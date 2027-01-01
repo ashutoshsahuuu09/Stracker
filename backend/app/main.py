@@ -13,7 +13,8 @@ from pymongo import MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from .config import Settings, get_settings
-from .models import Course, CourseInput, ImportRequest, ImportResult, Login, Registration, StudySheetUpdate, UserPublic, utcnow
+from .models import AIQuiz, GenerateQuizRequest, Course, CourseInput, ImportRequest, ImportResult, Login, Registration, StudySheetUpdate, UserPublic, utcnow
+from .ai_quiz import AIQuizService
 from .youtube import YouTubeService
 from .segments import reconcile_lessons
 
@@ -43,6 +44,7 @@ def create_app(settings: Settings | None = None, database=None) -> FastAPI:
         db.rate_limits.create_index("expires_at", expireAfterSeconds=0)
         with httpx.Client(timeout=20, follow_redirects=False) as client_http:
             app.state.youtube = YouTubeService(config.youtube_api_key, client_http, config.max_import_videos)
+            app.state.ai_quiz = AIQuizService(config.openai_api_key.get_secret_value(), config.openai_quiz_model, client_http)
             try:
                 yield
             finally:
@@ -156,6 +158,11 @@ def create_app(settings: Settings | None = None, database=None) -> FastAPI:
     @app.get("/api/courses", response_model=list[Course])
     def list_courses(user=Depends(current_user), database=Depends(db)):
         return list(database.courses.find({"owner_id": user["id"]}, {"_id": 0}).sort("updated_at", -1))
+
+    @app.post("/api/quizzes/generate", response_model=AIQuiz)
+    def generate_quiz(body: GenerateQuizRequest, request: Request, user=Depends(current_user), database=Depends(db)):
+        rate_limit(database, user["id"], "quiz", 20, 300)
+        return request.app.state.ai_quiz.generate(body)
 
     @app.get("/api/courses/{course_id}", response_model=Course)
     def get_course(course_id: str, user=Depends(current_user), database=Depends(db)):

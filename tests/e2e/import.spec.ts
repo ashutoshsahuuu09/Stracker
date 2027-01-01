@@ -33,7 +33,6 @@ test('sample import, modules, ordering, remove/undo, and persistence', async ({ 
   await page.getByLabel('Course title', { exact: true }).fill('My focused study plan')
   await page.getByLabel('New module', { exact: true }).fill('Start here')
   await page.getByRole('button', { name: 'Add module', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Module for Welcome to the web', exact: true }).selectOption({ label: 'Start here' })
   await page.getByRole('button', { name: 'Move Welcome to the web down', exact: true }).click()
   await expect(page.locator('.lesson-row').nth(1)).toContainText('Welcome to the web')
   await page.getByRole('button', { name: 'Remove Welcome to the web', exact: true }).click()
@@ -45,7 +44,7 @@ test('sample import, modules, ordering, remove/undo, and persistence', async ({ 
   await page.reload()
   await page.getByRole('heading', { name: 'My focused study plan', exact: true }).click()
   await expect(page.locator('.lesson-row').nth(1)).toContainText('Welcome to the web')
-  await expect(page.getByRole('combobox', { name: 'Module for Welcome to the web', exact: true }).locator('option:checked')).toHaveText('Start here')
+  await expect(page.getByRole('textbox', { name: 'Rename module Start here', exact: true })).toHaveValue('Start here')
 })
 
 test('filters and search show honest empty states', async ({ page }) => {
@@ -513,7 +512,7 @@ test('keyboard reordering, unsaved changes, and module removal preserve lessons'
   await expect(page.locator('.lesson-row').nth(1)).toContainText('Welcome to the web')
   await page.getByRole('button', { name: 'Remove module The foundations', exact: true }).click()
   await expect(page.locator('.lesson-row')).toHaveCount(6)
-  await expect(page.getByRole('combobox', { name: 'Module for Welcome to the web', exact: true })).toHaveValue('')
+  await expect(page.getByRole('textbox', { name: 'Rename module The foundations', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Back to my courses', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.getByRole('button', { name: 'Keep editing' }).click()

@@ -31,3 +31,13 @@
 .quiz-progress{margin-top:12px}
 .quiz-written-answer{resize:vertical;min-height:90px;font-size:12px;line-height:1.7}
 @media(max-width:520px){.quiz-content{padding:16px 12px}.quiz-summary-status{font-size:9px}.lesson-quiz>summary{padding:10px;gap:6px;font-size:10px}.quiz-footer{align-items:stretch;flex-direction:column}.quiz-option{flex-wrap:wrap}.quiz-answer-tag{width:100%;padding-left:23px}.quiz-count{display:block}}
+
+.quiz-generator{padding-bottom:18px;margin-bottom:20px;border-bottom:1px solid var(--line)}
+.quiz-generator>label{display:block;font-size:11px;font-weight:600;margin:15px 0 8px}
+.quiz-context{resize:vertical;min-height:76px;font-size:12px;line-height:1.7;margin-bottom:12px}
+.quiz-generation-status{display:flex;align-items:center;gap:8px;color:var(--green);font-size:12px;margin-top:12px;line-height:1.7}
+.quiz-replace{padding:12px;border:1px solid var(--line);border-radius:7px}
+.quiz-replace p{font-size:12px;line-height:1.8;margin-bottom:12px;color:var(--muted)}
+.quiz-replace>div{display:flex;flex-wrap:wrap;gap:8px}
+.quiz-generator .quiz-description{margin-top:10px}
+@media(max-width:520px){.quiz-generator .button{white-space:normal;text-align:left}.quiz-replace>div{flex-direction:column}}

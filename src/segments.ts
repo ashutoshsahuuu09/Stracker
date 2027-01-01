@@ -71,6 +71,7 @@ export function splitLesson(course: Course, videoId: string, parts: LessonPart[]
       }),
       notes: index === 0 ? video.notes : '', challenges: index === 0 ? video.challenges : '',
       quiz_attempt: index === 0 ? video.quiz_attempt : null,
+      generated_quiz: index === 0 ? video.generated_quiz : null,
     }
   })
   return { ...course, videos: course.videos.flatMap(item => item.id === videoId ? videos : [item]).map((item, order) => ({ ...item, order })) }

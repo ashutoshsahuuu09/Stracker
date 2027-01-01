@@ -1,18 +1,56 @@
-import { useId, useMemo, useRef } from 'react'
-import { BookOpen, Check, RotateCcw } from 'lucide-react'
-import { answersForQuiz, quizComplete, quizForTitle, quizScore } from './quiz'
+import { useId, useMemo, useRef, useState } from 'react'
+import { BookOpen, Check, LoaderCircle, RotateCcw, Sparkles } from 'lucide-react'
+import { answersForQuiz, quizComplete, quizForVideo, quizScore, type LessonQuizData } from './quiz'
 import type { QuizAttempt, Video } from './types'
 import './quiz.css'
 
-export function LessonQuiz({ video, disabled, onChange }: {
+export function LessonQuiz({ video, disabled, onChange, canGenerate, onGenerate }: {
   video: Video
   disabled: boolean
   onChange: (attempt: QuizAttempt) => void
+  canGenerate: boolean
+  onGenerate: (topicNotes: string) => Promise<void>
 }) {
+  const fieldId = useId()
+  const [topicNotes, setTopicNotes] = useState(video.generated_quiz?.topic_notes || '')
+  const [generating, setGenerating] = useState(false)
+  const [error, setError] = useState('')
+  const [confirmReplace, setConfirmReplace] = useState(false)
+  const quiz = useMemo(() => quizForVideo(video), [video.title, video.generated_quiz, video.quiz_attempt?.quiz_id])
+  const generated = !!video.generated_quiz
+  const answers = quiz ? answersForQuiz(quiz, video.quiz_attempt) : []
+  const submitted = quiz && video.quiz_attempt?.submitted && video.quiz_attempt.quiz_id === quiz.id && quizComplete(quiz, answers)
+  const score = quiz && submitted ? quizScore(quiz, answers) : null
+  async function generate() {
+    if (disabled || generating || !canGenerate) return
+    setGenerating(true); setError('')
+    try { await onGenerate(topicNotes); setConfirmReplace(false) }
+    catch (e) { setError((e as Error).message) }
+    finally { setGenerating(false) }
+  }
+  return <details className="lesson-quiz">
+    <summary aria-label={`Quiz for ${video.title}`}><BookOpen size={15}/><span>{generated || !quiz ? 'AI topic quiz' : 'Saved practice'} <span className="quiz-count">· {quiz?.questions.length || 10} questions</span></span><span className="quiz-summary-status">{generating ? 'Generating…' : submitted ? score === null ? 'Reviewed' : `${score}/${quiz!.questions.length}` : generated ? 'Ready to practice' : quiz ? 'Saved questions' : 'Generate for this topic'}</span></summary>
+    <div className="quiz-content">
+      <div className="quiz-generator">
+        <h4>{generated ? video.generated_quiz!.topic : '10 questions for this topic'}</h4>
+        <p className="quiz-description">OpenAI uses the course title, lesson title, and any topic notes you provide. It does not watch the video. For a split video, describe the topics covered in this part.</p>
+        <label htmlFor={fieldId}>Topic focus or lesson notes (optional)</label>
+        <textarea id={fieldId} className="text-input quiz-context" rows={2} maxLength={12000} value={topicNotes} disabled={disabled || generating} onChange={event => setTopicNotes(event.target.value)} placeholder="For example: DBMS normalization, functional dependencies, and 1NF to 3NF. You can also paste your lesson notes."/>
+        {!canGenerate && <p className="quiz-description">Sign in to generate an AI quiz. Saved quizzes remain available for practice.</p>}
+        {confirmReplace ? <div className="quiz-replace"><p>Replace the current questions and clear their answers? Your current quiz stays until the new one is ready.</p><div><button className="button secondary" disabled={disabled || generating} onClick={() => setConfirmReplace(false)}>Keep current quiz</button><button className="button primary" disabled={disabled || generating} onClick={() => void generate()}>Replace with 10 questions</button></div></div> : <button className="button secondary" disabled={disabled || generating || !canGenerate} onClick={() => quiz ? setConfirmReplace(true) : void generate()}><Sparkles size={15}/>{quiz ? 'Generate a new 10-question quiz' : 'Generate 10 questions'}</button>}
+        {generating && <p className="quiz-generation-status" role="status"><LoaderCircle className="spin" size={15}/>Creating 10 topic questions and explanations…</p>}
+        {error && <p className="error-message" role="alert">{error}</p>}
+        {generated && <p className="quiz-description">Generated for: {video.generated_quiz!.lesson_title}. AI-generated answers may need checking against your study material. Save course to keep the questions and your answers.</p>}
+      </div>
+      {quiz && <QuizQuestions key={quiz.id} quiz={quiz} video={video} disabled={disabled || generating} onChange={onChange}/>}
+    </div>
+  </details>
+}
+
+function QuizQuestions({ quiz, video, disabled, onChange }: { quiz: LessonQuizData; video: Video; disabled: boolean; onChange: (attempt: QuizAttempt) => void }) {
   const id = useId()
   const result = useRef<HTMLDivElement>(null)
   const firstQuestion = useRef<HTMLFieldSetElement>(null)
-  const quiz = useMemo(() => quizForTitle(video.title), [video.title])
   const answers = answersForQuiz(quiz, video.quiz_attempt)
   const complete = quizComplete(quiz, answers)
   const submitted = video.quiz_attempt?.quiz_id === quiz.id && video.quiz_attempt.submitted && complete
@@ -23,17 +61,11 @@ export function LessonQuiz({ video, disabled, onChange }: {
     onChange({ quiz_id: quiz.id, answers: answers.map((value, i) => i === index ? answer : value), submitted: false })
   }
 
-  return <details className="lesson-quiz">
-    <summary aria-label={`Quiz for ${video.title}`}>
-      <BookOpen size={15}/>
-      <span>{quiz.kind === 'choice' ? 'Practice quiz' : 'Written self-check'} <span className="quiz-count">· {quiz.questions.length} questions</span></span>
-      <span className="quiz-summary-status">{submitted ? score === null ? 'Reviewed' : `${score}/${quiz.questions.length}` : answered ? `${answered}/${quiz.questions.length} answered` : 'After this video'}</span>
-    </summary>
-    <div className="quiz-content">
+  return <div className="quiz-practice">
       <h4>{quiz.kind === 'choice' ? quiz.topic : 'Recall what you learned'}</h4>
       <p className="quiz-description">{quiz.kind === 'choice'
-        ? 'Topic practice matched to the video title. These questions are not based on the video transcript.'
-        : 'This topic does not have a question set yet. Answer these six prompts, then compare your answers with the video using the review guide. This self-check is not automatically graded.'}</p>
+        ? 'Choose one answer for each question, then check your score and explanations.'
+        : 'Your saved written self-check is not automatically graded. Compare your answers with your study material using the review guide.'}</p>
       <div ref={result} tabIndex={-1} className={submitted ? 'quiz-result' : 'sr-only'} role="status">
         {submitted && (score === null
           ? 'Ready for self-review. Use the guide below each answer to check your understanding.'
@@ -65,5 +97,4 @@ export function LessonQuiz({ video, disabled, onChange }: {
         {!submitted && <p className="quiz-progress">{answered} of {quiz.questions.length} answered. Answer every question to {quiz.kind === 'choice' ? 'check your score' : 'open the review guide'}.</p>}
       </form>
     </div>
-  </details>
 }
